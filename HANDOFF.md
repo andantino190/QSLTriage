@@ -14,18 +14,21 @@
 
 - Python 3.15をuvで管理。`.python-version`は`3.15`。
 - 依存関係とCLIエントリーポイントは`pyproject.toml`、ロックは`uv.lock`。
+- 入力設定はオーナー指定でYAMLを採用。PyYAMLを実行時依存にし、`safe_load`で読む。
 - pytestとRuffはdev依存。Ruffのlint/format、pytestの基本設定は`pyproject.toml`に記載。
 - 既存の`.venv`にはpytest 9.2.0とRuff 0.17.5が入っており、uvのロック確認は通過した。
 - READMEに記載したコマンドは開発用の手順。今回はテスト・lintの実行や機能確認はしていない。
 
 ## 実装前に必要な確認
 
-この作業環境からは`m1p.local`と`w541u.local`を名前解決できませんでした。SSH可能なネットワークで、まず読み取り専用で次を確認してください。
+通常権限のコマンドでは`.local`ホスト名を解決できませんでしたが、SSHコマンドを昇格実行すると両ホストに接続できました。次回も全体のネットワーク設定を広げず、対象SSHコマンド単位で許可してください。
 
-- 指定ディレクトリの存在、`wsjtx_log.adi`と`ALL.TXT`系ファイル名、サイズ、更新時刻
-- `wsjtx_log.adi`のシンボリックリンク有無、文字コード、ADIFヘッダー・レコード境界
-- ALL.TXTの日時・送受信・メッセージ形式、RR73/RRRとレポート交換の例
-- 設計書に記載された`m1p.local:/Users/shitoh/Li/Users/shitoh/Library/Application Support/WS/`の実在性
+対象パス、ADIFの基本構造、WSJT-X/JTDXのサンプル形式は確認済みです。実装前に追加確認する点は次のとおりです。
+
+- 別日・複数バージョンでもALL.TXTとADIFのUTC時刻が合うこと
+- JTDXの別バージョンで`Transmitting`行・受信デコード行・部分データ行の形式がどう変わるか
+- 非ASCII ADIF値と、候補外プロファイルのデータ形式
+- `WS`派生版の`YYYY-MM-ALL.TXT`について、受信・RR73/RRR行もWSJT-X形式と同じか
 
 ログには個人の交信記録が含まれます。確認は対象ファイルの必要な数行に絞り、ログ全体を成果物や引き継ぎに貼り付けないでください。元ログは変更しません。
 

@@ -73,20 +73,32 @@ eQSL.ccの未確認Inboxを取得し、WSJT-X/JTDXのADIFログや通信記録�
 
 ## 入力ログ
 
-候補パスは次のとおり。Macから公開鍵認証SSHで読み取り、シンボリックリンクはたどらない。
+確認できた入力パスは次のとおり。Macから公開鍵認証SSHで読み取り、ADIFはシンボリックリンクをたどらない。
 
-| Host | Path |
-|---|---|
-| `m1p.local` | `/Users/shitoh/Library/Application Support/WSJTX/` |
-| `m1p.local` | `/Users/shitoh/Li/Users/shitoh/Library/Application Support/WS/`（実在要確認） |
-| `m1p.local` | `/Users/shitoh/Library/Application Support/JTDX/` |
-| `m1p.local` | `/Users/shitoh/Library/Application Support/JTDX - akigase/` |
-| `m1p.local` | `/Users/shitoh/Library/Application Support/JTDX - kabasaka/` |
-| `m1p.local` | `/Users/shitoh/Library/Application Support/JTDX - kawagoe/` |
-| `w541u.local` | `/home/shitoh/.local/share/JTDX` |
-| `w541u.local` | `/home/shitoh/.local/share/WSJT-X` |
+| Host | Path | 確認状況 |
+|---|---|---|
+| `m1p.local` | `/Users/shitoh/Library/Application Support/WSJT-X/` | 存在。ADIFと`ALL.TXT`あり。ADIFは通常ファイル |
+| `m1p.local` | `/Users/shitoh/Library/Application Support/WS/` | 存在。ADIFは通常ファイル。`YYYY-MM-ALL.TXT`あり。WSJT-X派生版 |
+| `m1p.local` | `/Users/shitoh/Library/Application Support/JTDX/` | 存在。`wsjtx_log.adi`は`../WSJT-X/wsjtx_log.adi`へのシンボリックリンクなのでADIF対象外 |
+| `m1p.local` | `/Users/shitoh/Library/Application Support/JTDX - akigase/` | 存在。ADIFは通常ファイル、月次ALL.TXTあり |
+| `m1p.local` | `/Users/shitoh/Library/Application Support/JTDX - kabasaka/` | 存在。ADIFは通常ファイル、月次ALL.TXTあり |
+| `m1p.local` | `/Users/shitoh/Library/Application Support/JTDX - kawagoe/` | 存在。ADIFは通常ファイル、月次ALL.TXTあり |
+| `w541u.local` | `/home/shitoh/.local/share/JTDX` | 存在。`wsjtx_log.adi`は`../WSJT-X/wsjtx_log.adi`へのシンボリックリンクなのでADIF対象外。月次ALL.TXTあり |
+| `w541u.local` | `/home/shitoh/.local/share/WSJT-X` | 存在。ADIFと`ALL.TXT`あり。ADIFは通常ファイル |
 
-対象ファイルは`wsjtx_log.adi`、`ALL.TXT`、`YYYYMM_ALL.TXT`に限定する。別ファイルを対象に加える場合は設定で明示する。
+元候補の`m1p.local:/Users/shitoh/Library/Application Support/WSJTX/`は存在せず、ハイフンを含む`WSJT-X`が実在する。`WS`は実在するが、以前の候補には余分な`Li/`が入っていた。WSはWSJT-X派生版で、確認した`2026-10-ALL.TXT`の送信行はWSJT-Xと同じ列構成だった。月次ファイル名は`YYYY-MM-ALL.TXT`として扱う。JTDX側のADIFリンク先は別に確認済みの`WSJT-X`ディレクトリにあるため、リンクをたどらずその通常ファイルを対象にする。
+
+対象ファイルは`wsjtx_log.adi`、`ALL.TXT`、`YYYYMM_ALL.TXT`、`YYYY-MM-ALL.TXT`に限定する。別ファイルを対象に加える場合は設定で明示する。
+
+### 実データで確認した形式
+
+- 確認したADIFとALL.TXTはASCII。ADIFは`ADIF Export`、`<EOH>`、`<EOR>`を使い、1レコードが1物理行。フィールド名は小文字で出力される例があり、`<gridsquare:0>`のような長さ0の値もあるため、タグ名は大文字小文字を区別せず、宣言長に従って読む。
+- Linux側WSJT-Xのサンプルは7,464行、`<EOR>`が7,458個、最大行長320バイト。Mac側のサンプルも同じ行数とレコード数だった。追加フィールドや非ASCII値の有無は別ファイルでも確認する。
+- WSJT-X `ALL.TXT`の行は、`YYMMDD_HHMMSS`、周波数、`Rx`または`Tx`、Mode、SNR、DT、音声周波数、デコード文の順。両方向の例があり、TxとRxを分けて判定できる。
+- WSJT-X派生版`WS`の`2026-10-ALL.TXT`では、`YYMMDD_HHMMSS`と周波数、`Tx`、Mode、SNR、DT、音声周波数、メッセージの列を確認した。ファイルが315バイトと小さく送信例のみのため、受信・RR73/RRR行の完全互換性は追加確認する。
+- JTDXの月次ファイルでは`YYYYMMDD_HHMMSS`を確認した。送信行は`YYYYMMDD_HHMMSS.mmm(0) Transmitting {周波数} MHz + {音声周波数}Hz {Mode}: {送信文}`形式で、2026-01-19の行を確認した。受信デコード行はタイムスタンプ、SNR、DT、音声周波数、`~`、デコード文の形式。周波数・Mode・バージョン行や`partial loss of data`の状態行もあるため、行種別ごとに解析する。
+- ADIFの`QSO_DATE`/`TIME_ON`とALL.TXT時刻をサンプル照合した。JTDXは同日の61件すべてで相手コールを含む行が10分以内にあり、最近接差は中央値0秒・最大14秒。WSJT-Xは最多日の63件すべてで同条件を満たし、最近接差は中央値0秒・最大270秒だった。UTC前提を支持するが、他の日・別バージョンも実装時に確認する。
+- JTDX月次ログの一部には`partial loss of data`等、QSOデコード以外の行が含まれる。パーサーはデコード行として誤処理しない。
 
 ## 候補CSV
 
@@ -103,7 +115,7 @@ eQSL.ccの未確認Inboxを取得し、WSJT-X/JTDXのADIFログや通信記録�
 ## 設定・技術方針
 
 - プロジェクトの実行環境と依存関係はuvで管理し、Python 3.15を使用する。
-- ログ接続先や照合許容差の設定形式はTOMLを採用する案。Python標準の`tomllib`で読み込め、今回の項目数には十分で、YAMLライブラリを追加しなくてよい。設定例は認証情報を含めず、実ログの場所が確認できてから作る。
+- ログ接続先や照合許容差の設定形式は`config.yaml`（YAML）とする。PyYAMLの`safe_load`で読み込み、読み込み後に必須キーと型を検証する。パスワード等の秘密情報は設定へ含めない。設定例は実ログの場所が確定してから作る。
 - パスワードは`getpass`相当の非表示入力で毎回受け取る。コマンドライン引数や設定ファイルに含めない。
 - SSHは既存の公開鍵・`~/.ssh/config`を利用するOpenSSHクライアントを呼び出す案。秘密鍵をアプリ設定へ複製しない。
 - eQSLの取得は公式DownloadInBoxインターフェースを使う。通信は標準ライブラリを優先し、取得内容とエラーを分けて扱う。
@@ -120,9 +132,9 @@ eQSL.ccの未確認Inboxを取得し、WSJT-X/JTDXのADIFログや通信記録�
 
 ## 未決事項
 
-- SSH先2台と候補パスの実在、特に`m1p.local`の`/Users/shitoh/Li/...`。
-- ADIFの文字コード、ヘッダー、レコード境界、`wsjtx_log.adi`のシンボリックリンク有無。
-- ALL.TXT各バージョンの日時、メッセージ、送受信の識別規則とRR73/RRR・レポート交換の実例。
+- ALL.TXTの時刻がUTCであることを別日・複数バージョンでも確認する。
+- JTDXの別バージョンでも`Transmitting`行と受信デコード行が同じ形式か確認する。
+- JTDXの状態行・部分データ行をどこまで候補根拠として使うか。
 - 複数候補、Band不一致、サフィックス差の扱いと保留条件。
 - eQSL DownloadInBoxの実応答、Last eQSLの日時形式と一意キー。
 - 候補CSVの最終列と人による承認欄、生成物の命名・保存期間。

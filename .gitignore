@@ -16,7 +16,8 @@ wheels/
 /.env
 /.env.*
 !/.env.example
-/config.toml
+/config.yaml
+/config.yml
 
 # Downloaded QSL data, generated reports, and local runtime state
 /output/
