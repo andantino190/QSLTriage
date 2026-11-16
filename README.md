@@ -39,6 +39,7 @@ qsltriage apply   # 現在: Unimplementedと表示
 
 ## 設計資料
 
+- [AGENTS.md](AGENTS.md): エージェントの作業ルール
 - [SPEC.md](SPEC.md): 要件、処理フロー、データの扱い、未決事項
 - [DECISIONS.md](DECISIONS.md): 技術選定と代替案
 - [HANDOFF.md](HANDOFF.md): 次の作業担当者向けの引き継ぎ
