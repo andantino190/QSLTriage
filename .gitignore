@@ -11,3 +11,14 @@ wheels/
 
 .idea/
 .DS_Store/
+
+# Local credentials and machine-specific settings
+/.env
+/.env.*
+!/.env.example
+/config.toml
+
+# Downloaded QSL data, generated reports, and local runtime state
+/output/
+/state/
+/browser-profile/
