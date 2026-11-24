@@ -3,7 +3,7 @@
 更新日: 2026-11-16
 状態: 設計・環境整備中。実装コードはまだない。
 
-この仕様は、最新の [`kickoff/todo-20261126.md`](kickoff/todo-20261126.md) をCLIと今回の作業範囲の基準とし、設計の詳細と既決要件は [`kickoff/eqsl-inbox-review-tool-design.md`](kickoff/eqsl-inbox-review-tool-design.md) および [`kickoff/eqsl-agent-handoff-notes.md`](kickoff/eqsl-agent-handoff-notes.md) から引き継ぐ。食い違いがあるときは、最新TODOにある `fetch / check / apply` を優先する。
+この仕様は、最新の [`kickoff/todo-20261116.md`](kickoff/todo-20261116.md) をCLIと今回の作業範囲の基準とし、設計の詳細と既決要件は [`kickoff/eqsl-inbox-review-tool-design.md`](kickoff/eqsl-inbox-review-tool-design.md) および [`kickoff/eqsl-agent-handoff-notes.md`](kickoff/eqsl-agent-handoff-notes.md) から引き継ぐ。食い違いがあるときは、最新TODOにある `fetch / check / apply` を優先する。
 
 ## 目的
 

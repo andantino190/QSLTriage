@@ -13,7 +13,7 @@
 1. [AGENTS.md](AGENTS.md) — 作業ルールとデータ取り扱い
 2. [SPEC.md](SPEC.md) — 要件、実ログ形式、未決事項
 3. [DECISIONS.md](DECISIONS.md) — 技術選定と確認結果
-4. [kickoff/todo-20261126.md](kickoff/todo-20261126.md) — 最新TODO
+4. [kickoff/todo-20261126.md](kickoff/todo-20261116.md) — 最新TODO
 5. [kickoff/eqsl-inbox-review-tool-design.md](kickoff/eqsl-inbox-review-tool-design.md) と [kickoff/eqsl-agent-handoff-notes.md](kickoff/eqsl-agent-handoff-notes.md) — 元設計と引き継ぎ
 
 ## 環境と確認結果
