@@ -4,7 +4,7 @@ eQSL.cc の未確認Inboxを取得し、WSJT-X/JTDXの記録と照合して、�
 
 ## 現在の状態
 
-2026-11-16時点では設計と開発環境の準備段階です。`fetch`、`check`、`apply`のコマンド仕様を整理し、Python環境と開発ツールを設定しています。`fetch`と`check`の処理は未実装です。`apply`には入口だけ用意し、実行すると`Unimplemented`と表示します。
+2026-11-25時点で`fetch`を実装しています。eQSL.ccの未確認Inboxを取得し、元のADIFと指定項目のCSVを保存します。`check`は未実装で、`apply`は入口だけ用意し、実行すると`Unimplemented`と表示します。
 
 外部サービスへの反映は候補を人が確認した後に限ります。ログファイルは読み取り専用で扱い、eQSLへのQSOアップロードや自動確認は行いません。
 
@@ -22,20 +22,22 @@ uv run python --version
 ```sh
 uv run pytest
 uv run ruff check .
-uv run ruff format --check .
+uv run ruff format --check src/qsltriage tests
 ```
 
 ## 想定する使い方
 
-以下は設計上のコマンド構成です。オプション名や出力先の既定値は実装時に確定します。
+`fetch`を実行するとパスワードの入力を非表示で求めます。ユーザー名は位置引数、QTHプロフィールと受信開始日は任意のオプションです。
 
 ```text
-qsltriage fetch   # 将来: eQSLの未確認Inboxを取得して保存
-qsltriage check   # 将来: 取得データを設定済みログと照合し、CSV候補を作成
-qsltriage apply   # 現在: Unimplementedと表示
+uv run qsltriage fetch JA1ABC
+uv run qsltriage fetch JA1ABC --qth-nickname Home --received-since 20261101
+uv run qsltriage fetch JA1ABC --output-dir output
 ```
 
-ログ入力元などの設定には`config.yaml`を使う予定です。`fetch`ではユーザー名、Location nickなどを指定し、パスワードは端末上で非表示入力します。パスワードは設定ファイルやコマンド履歴に保存しません。取得データ、設定形式、照合規則の詳細は[仕様書](SPEC.md)を参照してください。
+`--received-since`は`YYYYMMDD`形式です。成功すると`output/`（または指定した出力先）に、タイムスタンプ付きの`.adi`と`.csv`を新規作成します。既存ファイルは上書きしません。ADIFは取得したバイト列をそのまま保存し、CSVはUTF-8 BOM付きです。対象がない場合は成功扱いで、ファイルは作成しません。
+
+パスワードは設定ファイル、引数、環境変数、ログへ保存しません。eQSLの認証POSTはリダイレクトを追わず、ADIFダウンロード先はeQSLの許可されたパスに限定します。実サービスへの認証取得はまだ実施していません。取得データ、設定形式、照合規則の詳細は[仕様書](SPEC.md)を参照してください。
 
 ## 設計資料
 
