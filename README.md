@@ -30,9 +30,9 @@ uv run ruff format --check src/qsltriage tests
 `fetch`を実行するとパスワードの入力を非表示で求めます。ユーザー名は位置引数、QTHプロフィールと受信開始日は任意のオプションです。
 
 ```text
-uv run qsltriage fetch JA1ABC
-uv run qsltriage fetch JA1ABC --qth-nickname Home --received-since 20261101
-uv run qsltriage fetch JA1ABC --output-dir output
+uv run qsltriage fetch JA1TEST
+uv run qsltriage fetch JA1TEST --qth-nickname Home --received-since 20261101
+uv run qsltriage fetch JA1TEST --output-dir output
 ```
 
 `--received-since`は`YYYYMMDD`形式です。成功すると`output/`（または指定した出力先）に、タイムスタンプ付きの`.adi`と`.csv`を新規作成します。既存ファイルは上書きしません。ADIFは取得したバイト列をそのまま保存し、CSVはUTF-8 BOM付きです。対象がない場合は成功扱いで、ファイルは作成しません。
