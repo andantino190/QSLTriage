@@ -46,6 +46,7 @@ def test_post_fetches_and_saves_original_adif_and_csv(
         ("gridsquare", b"PM95"),
         ("app_eqsl_swl", b"N"),
         ("qslmsg", b"Hello"),
+        ("qslmsg_intl", "日本語".encode("utf-8")),
     )
     requests = []
 
@@ -98,6 +99,7 @@ def test_post_fetches_and_saves_original_adif_and_csv(
     assert row["MODE"] == "FT4"
     assert row["STATION_CALLSIGN"] == "JA1OWN"
     assert row["QSLMSG"] == "Hello"
+    assert row["QSLMSG_INTL"] == "日本語"
     assert result.records == 1
 
 
@@ -234,6 +236,44 @@ def test_parse_adif_handles_case_lengths_unicode_noise_and_unknown_fields() -> N
     assert any("MYSTERY_TAG" in warning for warning in parsed.warnings)
     assert any("replacement" in warning.lower() for warning in parsed.warnings)
     assert any("GRIDSQUARE" in warning for warning in parsed.warnings)
+
+
+def test_qslmsg_intl_prefers_utf8_when_both_decodings_are_valid() -> None:
+    value = "ࠡ".encode("utf-8")
+    assert value.decode("shift_jis") != value.decode("utf-8")
+
+    parsed = parse_adif(make_adif(("qslmsg_intl", value)))
+
+    assert parsed.rows[0]["QSLMSG_INTL"] == value.decode("utf-8")
+
+
+def test_qslmsg_intl_falls_back_to_shift_jis() -> None:
+    value = "日本語".encode("shift_jis")
+
+    parsed = parse_adif(make_adif(("qslmsg_intl", value)))
+
+    assert parsed.rows[0]["QSLMSG_INTL"] == "日本語"
+    assert not any("QSLMSG_INTL" in warning for warning in parsed.warnings)
+
+
+def test_qslmsg_intl_warns_with_record_number_when_no_encoding_is_readable() -> None:
+    parsed = parse_adif(make_adif(("qslmsg_intl", b"\xff")))
+
+    assert parsed.rows[0]["QSLMSG_INTL"] == "�"
+    assert any(
+        "record 1" in warning.lower() and "QSLMSG_INTL" in warning
+        for warning in parsed.warnings
+    )
+
+
+def test_qslmsg_intl_warns_for_non_printable_characters() -> None:
+    parsed = parse_adif(make_adif(("qslmsg_intl", b"hello\x01world")))
+
+    assert parsed.rows[0]["QSLMSG_INTL"] == "hello\x01world"
+    assert any(
+        "record 1" in warning.lower() and "QSLMSG_INTL" in warning
+        for warning in parsed.warnings
+    )
 
 
 @pytest.mark.parametrize(

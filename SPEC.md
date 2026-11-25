@@ -1,9 +1,9 @@
 # QSL Triage 仕様
 
-更新日: 2026-11-16
-状態: 設計・環境整備中。実装コードはまだない。
+更新日: 2026-11-25
+状態: `fetch`実装済み。`check`は未実装、`apply`は入口のみ。
 
-この仕様は、最新の [`kickoff/todo-20261116.md`](kickoff/todo-20261116.md) をCLIと今回の作業範囲の基準とし、設計の詳細と既決要件は [`kickoff/eqsl-inbox-review-tool-design.md`](kickoff/eqsl-inbox-review-tool-design.md) および [`kickoff/eqsl-agent-handoff-notes.md`](kickoff/eqsl-agent-handoff-notes.md) から引き継ぐ。食い違いがあるときは、最新TODOにある `fetch / check / apply` を優先する。
+この仕様は [`kickoff/todo-20261116.md`](kickoff/todo-20261116.md) をCLIの基準とし、`fetch`については後続の [`kickoff/todo-20261125.md`](kickoff/todo-20261125.md) を優先する。設計の詳細と既決要件は [`kickoff/eqsl-inbox-review-tool-design.md`](kickoff/eqsl-inbox-review-tool-design.md) および [`kickoff/eqsl-agent-handoff-notes.md`](kickoff/eqsl-agent-handoff-notes.md) から引き継ぐ。
 
 ## 目的
 
@@ -16,10 +16,12 @@ eQSL.ccの未確認Inboxを取得し、WSJT-X/JTDXのADIFログや通信記録�
 ### `fetch`
 
 - eQSL.ccの公式Inbox取得インターフェースから未確認項目を取得する。
-- 入力情報はユーザー名、パスワード、Location nick、任意のLast eQSL（取得開始位置）とする。
+- 入力情報はユーザー名、パスワード、任意のQTH nicknameと受信開始日とする。
 - パスワードは端末上で非表示入力する。設定ファイル、引数、環境変数、ログへ保存しない。
 - 取得項目には少なくともDate、Time、Callsign、Band、Mode、QSL Messageを保持する。
-- 取得元の応答は再照合できるスナップショットとして保存する。ファイル形式・命名・保持期間は実装前に確定する。
+- 元ADIFをそのまま保存し、指定項目をUTF-8 BOM付きCSVに出力する。両ファイルはタイムスタンプ付きの名前で新規作成し、既存ファイルは上書きしない。
+- 元ADIFの空欄は推測で補わない。`QSLMSG_INTL`は元ADIFのバイト列を変更せず、厳密なUTF-8、次にShift_JISの順でデコードしてCSVに出力する。両方でデコードできない場合はUTF-8置換文字を出力し、レコード番号とフィールド名を警告する。置換文字または非表示文字を含む値も警告する。
+- UTF-8とShift_JISの両方で有効なバイト列はUTF-8を優先する。バイト列のみから元文字コードを常に一意判定できるわけではないため、この規則は判定の保証ではなく固定の優先順位とする。
 
 ### `check`
 
@@ -125,8 +127,8 @@ eQSL.ccの未確認Inboxを取得し、WSJT-X/JTDXのADIFログや通信記録�
 
 ## 開発フェーズ
 
-1. **設計・環境（今回）**: README、仕様、選定記録、引き継ぎ、uv/pytest/Ruff設定を整備する。実装は行わない。
-2. **取得と基本照合**: fetch、対象パス列挙、ADIF照合、CSV候補生成を実装する。実データで文字コード・ADIFのレコード境界を確認する。
+1. **設計・環境**: README、仕様、選定記録、引き継ぎ、uv/pytest/Ruff設定を整備する。
+2. **取得と基本照合**: fetchは実装済み。対象パス列挙、ADIF照合、CSV候補生成は未実装。
 3. **通信記録とSWL**: ALL.TXT解析、QSO成立判定、SWL候補とコピー用文面、必要に応じたログ管理アプリ用ADIF生成を追加する。
 4. **人の承認後の反映**: applyで承認済み候補のみを扱う。画面変更や一意特定失敗時は停止する。
 
@@ -136,7 +138,8 @@ eQSL.ccの未確認Inboxを取得し、WSJT-X/JTDXのADIFログや通信記録�
 - JTDXの別バージョンでも`Transmitting`行と受信デコード行が同じ形式か確認する。
 - JTDXの状態行・部分データ行をどこまで候補根拠として使うか。
 - 複数候補、Band不一致、サフィックス差の扱いと保留条件。
-- eQSL DownloadInBoxの実応答、Last eQSLの日時形式と一意キー。
+- eQSL DownloadInBoxの未確認限定結果の検証と候補の一意キー。
+- `QSLMSG_INTL`の非UTF-8値の文字コードは常に一意とは限らないため、判定が曖昧な値があれば内容を確認する。
 - 候補CSVの最終列と人による承認欄、生成物の命名・保存期間。
 - ログ管理アプリ用ADIFを取り込む際に必要なヘッダーと重複判定。
 

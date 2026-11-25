@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
+from unicodedata import category
 from urllib.parse import urlsplit
 
 INBOX_URL = "https://www.eQSL.cc/qslcard/DownloadInBox.cfm"
@@ -27,6 +28,7 @@ CSV_FIELDS = (
     "STATION_CALLSIGN",
     "APP_EQSL_SWL",
     "QSLMSG",
+    "QSLMSG_INTL",
 )
 KNOWN_FIELDS = frozenset(
     {
@@ -189,6 +191,37 @@ def _decode_value(value: bytes, warnings: list[str], field: str) -> str:
     return decoded
 
 
+def _decode_qslmsg_intl(value: bytes, warnings: list[str], record_number: int) -> str:
+    decode_failed = False
+    try:
+        decoded = value.decode("utf-8")
+    except UnicodeDecodeError:
+        try:
+            decoded = value.decode("shift_jis")
+        except UnicodeDecodeError:
+            decoded = value.decode("utf-8", errors="replace")
+            decode_failed = True
+            warnings.append(
+                f"Could not decode ADIF record {record_number} field QSLMSG_INTL "
+                "as UTF-8 or Shift_JIS; replacement characters were inserted."
+            )
+
+    if "\ufffd" in decoded and not decode_failed:
+        warnings.append(
+            f"ADIF record {record_number} field QSLMSG_INTL contains a "
+            "replacement character."
+        )
+    if any(
+        category(character).startswith("C") and character not in "\r\n\t\ufffd"
+        for character in decoded
+    ):
+        warnings.append(
+            f"ADIF record {record_number} field QSLMSG_INTL contains "
+            "non-printable characters."
+        )
+    return decoded
+
+
 def _validate_adif(data: bytes) -> None:
     if END_OF_HEADER_RE.search(data) is None:
         raise FetchError("Downloaded data does not contain an ADIF header.")
@@ -247,7 +280,11 @@ def parse_adif(data: bytes) -> ParsedAdif:
         if value_end > len(data):
             warnings.append(f"Truncated ADIF value for {name} was skipped.")
             break
-        value = _decode_value(data[value_start:value_end], warnings, name)
+        raw_value = data[value_start:value_end]
+        if name == "QSLMSG_INTL":
+            value = _decode_qslmsg_intl(raw_value, warnings, len(records) + 1)
+        else:
+            value = _decode_value(raw_value, warnings, name)
         current[name] = value
         cursor = value_end
 

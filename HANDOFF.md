@@ -2,21 +2,15 @@
 
 更新日: 2026-11-25
 
-## 状態
+## 変更・確認
 
-- `fetch`を実装済み。eQSL未確認Inboxを取得し、`output/`へ元ADIFとUTF-8 BOM付きCSVを新規作成する。既存ファイルは上書きしない。
-- `check`は未実装。`apply`は`Unimplemented`を表示する入口のみ。
-- `config.yaml`と`output/`は既存の`.gitignore`で対象外になっているため、今回`.gitignore`は変更していない。
+- `QSLMSG_INTL`をCSVに追加。UTF-8優先、次にShift_JISでデコードし、両方で読めない場合や置換・非表示文字がある場合はレコード番号とフィールド名を警告する。元ADIFバイト列は変更しない。
+- `README.md`、`SPEC.md`を新しい変換仕様と文字コード判定の曖昧さに合わせて更新。
+- `uv run pytest -q`: 19件成功。`uv run ruff check .`、`uv run ruff format --check src/qsltriage tests`、`git diff --check`: 成功。
+- 実取得ADIF 104件とCSVの全指定列は独立抽出結果と一致。`RST_RCVD`は全件長さ0。公式DownloadInBox仕様で`UnconfirmedOnly`と`Archive=0`の綴り・意味を確認。
+- `ref/IJM1MLE108938.adi`は4,375件、`RST_RCVD`は全件長さ0。`QSLMSG_INTL`に値がある24件は全て`QSLMSG`が空で、4件が非UTF-8。現在の実装では2件をShift_JISで復元し、2件はどちらでも復元できず警告。非表示文字・置換文字の追加警告は0件。
 
-## 実装と確認
+## 残作業
 
-- CLI: `uv run qsltriage fetch USERNAME [--qth-nickname NAME] [--received-since YYYYMMDD] [--output-dir PATH]`。パスワードは非表示入力で、コマンド引数等へ保存しない。
-- `fetch.py`は未確認限定・Archive除外のPOST、許可されたeQSL ADIFリンクだけへの認証なしGET、リダイレクト拒否、応答サイズ制限を実施する。ADIF元バイト列を保持し、指定列CSVを出力する。
-- `uv run pytest`: 15件成功。`uv run ruff check .`: 成功。`uv run ruff format --check src/qsltriage tests`: 成功。`uv run qsltriage fetch --help`: 成功。
-- `uv run ruff format --check .`は既存の`skills/system/run-workflow/SKILL.md`の未整形コード例で失敗するため、そのファイルは変更していない。
-
-## 残っている確認
-
-- 実サービスへの認証取得は未実施。todoのPOST項目名は`UnconfiremedOnly`と綴られているが、実装では意図したフラグとして`UnconfirmedOnly=1`を使用している。次の承認済み実サービス確認で受理されるか確認する。
-- 指定ADIFサンプル`ref/IJM1MLE108938.adi`と`ref/unconfirmed.adi`の存在は確認済みだが、実サンプルを使った検証は未実施。実データの文字コード・フィールド長の挙動は未確認で、現在はバイト長で抽出しUTF-8不正列を置換文字と警告で扱う。
-- 次フェーズは`check`の入力形式・候補CSV要件を確認してから進める。外部状態の変更は今回の範囲外。
+- 非UTF-8の`QSLMSG_INTL`の文字コードは常に一意とは限らない。曖昧な値の復元結果を必要に応じて人が確認する。未確認限定の絞り込み結果は未検証。
+- `check`の入力形式・候補CSV要件を確認してから実装する。
