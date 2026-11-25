@@ -22,8 +22,13 @@ class FakeResponse:
         pass
 
 
-def make_adif(*fields: tuple[str, bytes]) -> bytes:
-    body = bytearray(b"ADIF Export\nReceived eQSLs for JA1OWN\n<EOH>\n")
+def make_adif(
+    *fields: tuple[str, bytes],
+    station_header: bytes = b"Received eQSLs for JA1OWN\n",
+) -> bytes:
+    body = bytearray(b"ADIF Export\n")
+    body.extend(station_header)
+    body.extend(b"<EOH>\n")
     for name, value in fields:
         body.extend(f"<{name}:{len(value)}>".encode("ascii"))
         body.extend(value)
@@ -47,6 +52,7 @@ def test_post_fetches_and_saves_original_adif_and_csv(
         ("app_eqsl_swl", b"N"),
         ("qslmsg", b"Hello"),
         ("qslmsg_intl", "日本語".encode("utf-8")),
+        station_header=b"Received eQSLs for JA1OWN Home QTH\n",
     )
     requests = []
 
@@ -101,6 +107,33 @@ def test_post_fetches_and_saves_original_adif_and_csv(
     assert row["QSLMSG"] == "Hello"
     assert row["QSLMSG_INTL"] == "日本語"
     assert result.records == 1
+
+
+def test_parse_adif_uses_only_username_from_received_header() -> None:
+    parsed = parse_adif(
+        make_adif(
+            ("call", b"JA2THEM"),
+            station_header=b"Received eQSLs for JM1NOE\n",
+        )
+    )
+
+    assert parsed.station_callsign == "JM1NOE"
+    assert parsed.rows[0]["STATION_CALLSIGN"] == "JM1NOE"
+
+
+def test_parse_adif_does_not_read_next_line_when_username_is_missing() -> None:
+    parsed = parse_adif(
+        make_adif(
+            ("call", b"JA2THEM"),
+            station_header=b"Received eQSLs for\nPROGRAMID: AnotherTool\n",
+        )
+    )
+
+    assert parsed.station_callsign == ""
+    assert parsed.rows[0]["STATION_CALLSIGN"] == ""
+    assert any(
+        "STATION_CALLSIGN was not found" in warning for warning in parsed.warnings
+    )
 
 
 def test_empty_result_does_not_download_or_create_files(

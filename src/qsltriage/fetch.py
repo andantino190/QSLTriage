@@ -70,7 +70,7 @@ FIELD_SPEC_RE = re.compile(rb"^([A-Za-z][A-Za-z0-9_]*)\s*:\s*([0-9]+)(?::[^>]*)?
 END_OF_HEADER_RE = re.compile(rb"<EOH\s*>", re.IGNORECASE)
 END_OF_RECORD_RE = re.compile(rb"<EOR\s*>", re.IGNORECASE)
 VALID_FILENAME_RE = re.compile(r"[A-Za-z0-9_-]+\.adi", re.IGNORECASE)
-RECEIVED_CALL_RE = re.compile(rb"Received eQSLs for\s+([^\r\n]+)", re.IGNORECASE)
+RECEIVED_CALL_RE = re.compile(rb"Received eQSLs for[ \t]+([^\r\n]*)", re.IGNORECASE)
 
 
 class FetchError(Exception):
@@ -240,9 +240,11 @@ def parse_adif(data: bytes) -> ParsedAdif:
     if station_match is None:
         warnings.append("STATION_CALLSIGN was not found in the ADIF header.")
     else:
-        station_callsign = _decode_value(
-            station_match.group(1).strip(), warnings, "STATION_CALLSIGN"
-        )
+        username = station_match.group(1).split(maxsplit=1)
+        if not username:
+            warnings.append("STATION_CALLSIGN was not found in the ADIF header.")
+        else:
+            station_callsign = _decode_value(username[0], warnings, "STATION_CALLSIGN")
 
     records: list[dict[str, str]] = []
     current: dict[str, str] = {}
