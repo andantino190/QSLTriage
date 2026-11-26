@@ -50,33 +50,32 @@ flowchart TD
   I --> L
   J --> L
   S3 --> L
-  L -->|承認済みReject| M[PlaywrightでeQSL画面からReject]
-  L -->|承認済みConfirm| P[PlaywrightでeQSL画面からConfirm]
-  L -->|Outbox修正| N[通常のeQSL画面で修正]
-  M --> O[処理結果を確認・記録]
+  L -->|承認済みReject| M[PlaywrightでeQSL画面からReject（計画中）]
+  L -->|承認済みConfirm| P[PlaywrightでeQSL画面からConfirm（計画中）]
+  L -->|Outbox修正| N[通常のeQSL画面で修正（計画中）]
+  M --> O[処理結果を確認・記録（計画中）]
   P --> O
 ```
 
-SWLレポートは通常QSOの判定と分ける。時刻±10分のADIF QSOがあり、モードが一致し、通信記録上の相手局も一致する場合はConfirm候補にする。通信記録がない場合は「記録なし」のReject候補にする。それ以外の条件は保留し、後日判定ルールを詰める。
+SWLレポートは通常QSOの判定と分ける。時刻±10分のADIF QSOがあり、モードが一致し、通信記録上の相手局（メッセージ欄に相手局が含まれているはず）も一致する場合はConfirm候補にする。通信記録がない場合は「記録なし」のReject候補にする。それ以外の条件は保留し、後日判定ルールを詰める。
 
 ## 調査対象
 
 ### フォルダ
 
-次のホスト上のフォルダを設定可能な入力元として登録する。Macから公開鍵認証SSHで接続し、ADIFとテキストログを読み取り専用で参照する。シェルからSSH接続できる既存設定を利用する。
+次のフォルダを設定可能な入力元として登録する。パスはローカルのパスまたは、外部ホストのパスである。外部ホストの場合、公開鍵認証SSHで接続し、ADIFとテキストログを読み取り専用で参照する。シェルからSSH接続できる既存設定を利用する。
 
-| ホスト | パス |
-|---|---|
-| `m1p.local` | `/Users/shitoh/Library/Application Support/WSJTX/` |
-| `m1p.local` | `/Users/shitoh/Li/Users/shitoh/Library/Application Support/WS/` |
-| `m1p.local` | `/Users/shitoh/Library/Application Support/JTDX/` |
-| `m1p.local` | `/Users/shitoh/Library/Application Support/JTDX - akigase/` |
-| `m1p.local` | `/Users/shitoh/Library/Application Support/JTDX - kabasaka/` |
-| `m1p.local` | `/Users/shitoh/Library/Application Support/JTDX - kawagoe/` |
-| `w541u.local` | `/home/shitoh/.local/share/JTDX` |
-| `w541u.local` | `/home/shitoh/.local/share/WSJT-X` |
-
-`m1p.local:/Users/shitoh/Li/Users/shitoh/Library/Application Support/WS/`はメモ記載のパスをそのまま転記しているため、実装時に実在確認する。
+| パス |
+|---|
+| `m1p.local:/Users/shitoh/Library/Application Support/WSJTX/` |
+| `m1p.local:/Users/shitoh/Li/Users/shitoh/Library/Application Support/WS/` |
+| `m1p.local:/Users/shitoh/Library/Application Support/JTDX/` |
+| `m1p.local:/Users/shitoh/Library/Application Support/JTDX - akigase/` |
+| `m1p.local:/Users/shitoh/Library/Application Support/JTDX - kabasaka/` |
+| `m1p.local:/Users/shitoh/Library/Application Support/JTDX - kawagoe/` |
+| `w541u.local:/home/shitoh/.local/share/JTDX` |
+| `w541u.local: `/home/shitoh/.local/share/WSJT-X` |
+ | `/Users/shitoh/Library/Application Support/JTDX`|
 
 ### 対象ファイル
 
@@ -126,7 +125,7 @@ ADIFに該当QSOがない場合、Inbox項目の相手局コールサイン、�
 - 対象：手元ADIFでQSOが確認できた登録漏れ、および通信記録からQSO成立を確認できた項目。
 - 手元ADIFで見つかったQSOは、`wsjtx_log.adi`内の元レコード（行）をそのまま出力する。フィールドの再構成や正規化はしない。
 - ログ管理アプリへの取り込みに使用する。eQSLへのアップロードは通常業務フローで行う。
-- 通信記録から作る場合、QSO日付・開始時刻・相手コールサイン・当方`station_callsign`・バンド・モードなど、確認できた値をADIFレコードとして出力する。
+- 通信記録から作る場合、QSO日付・開始時刻・相手コールサイン・当方`station_callsign`・バンド・モード・サブモード、シグナルレポートなど、確認できた値をADIFレコードとして生成する。この際、入力ファイルのRSTではなく通信記録で交換したシグナルを生成する
 - 必須値が不足するレコードは自動生成せず、要確認として報告する。
 
 ### 候補ファイル
@@ -135,10 +134,14 @@ Reject候補、SWL Confirm候補、Outbox修正候補は同じCSV等に記録し
 
 - Inbox項目の一意キー、相手局コールサイン、当方コールサイン、日時、バンド、モード
 - アクションと判定理由（例：`REJECT` + `MODE_MISMATCH`、`REJECT` + `MY_CALLSIGN_MISMATCH`、`REJECT` + `QSO_INCOMPLETE`、`REJECT` + `NO_LOG_RECORD`、`CONFIRM_SWL`、`OUTBOX_FIX`、`REVIEW_LATER`）
-- 根拠のファイル名・場所・該当行またはADIFレコード情報
-- 人による確認・承認状態、Playwright操作後の結果
+- 根拠のファイル名・場所・該当行（対象時刻の2分前後程度）
+- ADIFレコード情報（通信記録からAFIFレコードを生成した場合）
+- 人による確認・承認状態、Playwright操作後の結果（空欄）
 
-## Confirm／Rejectのブラウザ操作
+候補ファイルのファイル形式はJSON形式にしたい。プログラムから読み 書きしやすく、人間が読めても直接触りたくはなくなる形式が好ましい。JSONファイル処理部分の仕様変更の可能性を考慮し、バージョン情報等を含めること。
+
+
+## Confirm／Rejectのブラウザ操作（計画中）
 
 - Python版Playwrightで、専用の永続ブラウザプロファイルを使用する。
 - 初回ログインは利用者がブラウザ上で行い、アカウントパスワードをソースコードや処理ログに保存しない。
@@ -148,7 +151,7 @@ Reject候補、SWL Confirm候補、Outbox修正候補は同じCSV等に記録し
 - eQSL.ccの公開連携仕様には受信QSLのConfirm／Reject用APIが記載されていないため、画面操作を使う。画面変更や想定外の確認ダイアログがあれば、安全側で停止する。
 - Outbox修正候補は候補ファイルに記録する。初期版ではOutboxの自動修正は行わない。
 
-## 推奨する構成
+## 推奨する構成（案）
 
 ```text
 eqsl_review/
@@ -166,39 +169,42 @@ eqsl_review/
     import_*.adi            # ログ管理アプリ取り込み用
     candidates_*.csv        # Reject、Outbox修正、SWL確認候補
 ```
-
-初期版ではSQLite等にInbox項目の処理状態を保存し、同じ項目を繰り返し処理したり、Reject済み項目を再操作したりしないようにする。リモートファイルアクセスは読み取り専用とする。
+ソースファイル構成については、実装中により保守性の良い形に変えていって良い。ただし、テストコードも追従させること。
+必要であれば、初期版ではSQLite等にInbox項目の処理状態を保存し、同じ項目を繰り返し処理したり、Reject済み項目を再操作したりしないようにする。
+指定されたパスから取得したファイルは読み取り専用とする。
 
 ### 運用コマンドのイメージ
 
-1. `fetch`：未確認Inboxを取得する。
-2. `analyze`：指定ADIFと通信記録を検索し、登録用ADIFと候補ファイルを作る。
-3. `review`：Reject候補・Outbox修正候補・SWL項目を根拠とともに確認する。
-4. `apply-approved`：明示的に承認したConfirm／Reject項目だけPlaywrightで処理する。
+1. `fetch`：未確認Inboxを取得する。（現在実装済み）
+2. `check`：指定ADIFと通信記録を検索し、登録用ADIFと候補ファイルを作る。
+3. `review`：これは人間の作業とするが、作業支援のため、候補ファイルを読み、閲覧、承認欄を入力し、それを反映した状態で書き換えることを支援するためのHTML (CSS,JavaScript含むを)ファイルを用意するものとする
+4. `apply`：（計画中）明示的に承認したConfirm／Reject項目だけPlaywrightで処理する。
 
 取得・解析・Rejectを一括実行せず、各段階を分離して再実行・確認できるようにする。
 
 ## 実装順
-
-1. SSH公開鍵認証で各ホストに接続し、設定したフォルダとファイルを読み取れるようにする。シンボリックリンク除外も実装する。
+1. 設定ファイル作成(パス指定はローカル、リモート両方ありうる)
+1. ローカルパスの場合は直接、またはリモートの場合はSSH公開鍵認証で各ホストに接続し、設定したフォルダとファイルを読み取れるようにする。シンボリックリンク除外も実装する。
 2. `wsjtx_log.adi`の照合、10分許容、モード差、コールサインサフィックス判定、元ADIFレコードのコピー、候補出力を実装する。
 3. WSJT-X/JTDXの`ALL.TXT`形式を解析し、通常QSOのRR73またはRRR・レポート交換・信号受信判定を実装する。
 4. SWLについて時刻・モード・通信相手の一致によるConfirm候補と、通信記録なしのReject候補を実装する。その他のSWL条件は保留する。
-5. アプリ登録用ADIFを作り、ログ管理アプリで取り込める形式を確認する。
-6. PlaywrightでInbox項目を特定するところまで実装する。
-7. 承認済みConfirm／Rejectの一件ずつの実行、結果確認、履歴記録を追加する。
+5. （計画中）アプリ登録用ADIFを作り、ログ管理アプリで取り込める形式を確認する。
+6. （計画中）PlaywrightでInbox項目を特定するところまで実装する。
+7. （計画中）承認済みConfirm／Rejectの一件ずつの実行、結果確認、履歴記録を追加する。
 
 ## 実装前に確認する点
 
 - SSH接続で利用するユーザー名・鍵の選択が、既存のシェル設定で意図したホストに解決されること。
-- メモ記載の`m1p.local:/Users/shitoh/Li/Users/shitoh/Library/Application Support/WS/`が実在するパスか。
-- 実際のWSJT-X/JTDX `ALL.TXT`サンプルと、使用バージョンごとの書式差。
-- デジタルモードのレポート交換を判定する具体的な行パターン、RR73表記のバリエーション。
+- 時折開発環境からHOST名の解決ができないことがあるが、これはIDEの再起動で解決できる可能性が高いため、一旦作業を中断し、ユーザーに再起動させたのち再度検証する）
+- 実際のWSJT-X/JTDX `ALL.TXT`サンプルと、使用バージョンごとの書式差。（現在調査できている分は参照理療にあるが、実データを捜査してパースが中断してしまうことがないようにすること）
+- デジタルモードのレポート交換を判定する具体的な行パターン、RR73またはRRR表記のバリエーション。
 - 通信記録からADIFに入れるバンド・モード・時刻・レポート等の取得方法。必須値が不明な場合の保留ルール。
 - SWLで「時刻・モード・通信相手一致」または「通信記録なし」以外となった場合の判定規則。
 
 ## 参照資料
+- [ALL_TXT_COMPARISON.md（現在把握できているWSJT-X及び派生版の書式差）](ALL_TXT_COMPARISON.md)
 
+## 以下はfetch機能実装済み、applyは計画中で今回は不要
 - [eQSL.cc Logger Interface Info（利用可能な連携機能）](https://www.eqsl.cc/qslcard/Programming.cfm)
 - [eQSL.cc Inbox Download仕様](https://www.eqsl.cc/qslcard/DownloadInBox.txt)
 - [eQSL.cc ADIF Content Specs](https://www.eqsl.cc/qslcard/ADIFContentSpecs.cfm)
