@@ -3,7 +3,7 @@ import getpass
 import sys
 from pathlib import Path
 
-from . import fetch
+from . import check, fetch
 
 
 def _apply_stub(args: argparse.Namespace) -> None:
@@ -23,6 +23,15 @@ def _fetch(args: argparse.Namespace) -> None:
         print("No unconfirmed eQSL entries were found.")
         return
     print(f"Saved {result.records} record(s): {result.adif_path} and {result.csv_path}")
+    for warning in result.warnings:
+        print(f"Warning: {warning}", file=sys.stderr)
+
+
+def _check(args: argparse.Namespace) -> None:
+    result = check.run_check(args.inbox, args.config, args.output_dir)
+    print(f"Saved {result.candidates} candidate(s): {result.candidate_path}")
+    if result.adif_path is not None:
+        print(f"Saved matched ADIF records: {result.adif_path}")
     for warning in result.warnings:
         print(f"Warning: {warning}", file=sys.stderr)
 
@@ -57,6 +66,24 @@ def main(argv: list[str] | None = None) -> None:
     )
     fetch_parser.set_defaults(handler=_fetch)
 
+    check_parser = commands.add_parser(
+        "check", help="Compare an Inbox ADIF with configured WSJT-X/JTDX ADIF logs"
+    )
+    check_parser.add_argument("inbox", type=Path, help="Fetched Inbox ADIF file")
+    check_parser.add_argument(
+        "--config",
+        type=Path,
+        default=Path("config.yaml"),
+        help="YAML log-source configuration (default: config.yaml)",
+    )
+    check_parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path("output"),
+        help="Directory for new candidate JSON and matched ADIF files (default: output)",
+    )
+    check_parser.set_defaults(handler=_check)
+
     apply_parser = commands.add_parser(
         "apply", help="Apply human-approved candidates (not implemented yet)"
     )
@@ -69,6 +96,6 @@ def main(argv: list[str] | None = None) -> None:
 
     try:
         args.handler(args)
-    except fetch.FetchError as error:
+    except (check.CheckError, fetch.FetchError) as error:
         print(f"qsltriage: {error}", file=sys.stderr)
         raise SystemExit(1) from None

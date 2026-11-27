@@ -4,7 +4,7 @@ eQSL.cc の未確認Inboxを取得し、WSJT-X/JTDXの記録と照合して、�
 
 ## 現在の状態
 
-2026-11-25時点で`fetch`を実装しています。eQSL.ccの未確認Inboxを取得し、元のADIFと指定項目のCSVを保存します。`check`は未実装で、`apply`は入口だけ用意し、実行すると`Unimplemented`と表示します。
+2026-11-27時点で`fetch`と、ADIFおよび対応するALL.TXT系を検索する`check`を実装しています。`check`は候補JSONを常に作成し、既存ADIFから一意に取り出せる一致レコードがある場合だけ、本文を変更しないADIFも作成します。通信記録は根拠として表示しますが、それだけでQSOを確定せず、通信記録のみ一致する候補は`HOLD`です。常置HTMLレビューと`apply`は未実装で、`apply`は入口だけ用意し、実行すると`Unimplemented`と表示します。
 
 外部サービスへの反映は候補を人が確認した後に限ります。ログファイルは読み取り専用で扱い、eQSLへのQSOアップロードや自動確認は行いません。
 
@@ -40,6 +40,20 @@ uv run qsltriage fetch JA1TEST --output-dir output
 パスワードは設定ファイル、引数、環境変数、ログへ保存しません。eQSLの認証POSTはリダイレクトを追わず、ADIFダウンロード先はeQSLの許可されたパスに限定します。実サービスからの取得は確認済みですが、未確認限定の絞り込み結果は別途確認が必要です。取得データ、設定形式、照合規則の詳細は[仕様書](SPEC.md)を参照してください。
 
 CSVの`RST_RCVD`は元ADIFが空なら空のままです。`STATION_CALLSIGN`はADIFヘッダーの`Received eQSLs for`に続くUserNameのみを使い、後続のQTH nicknameは含めません。`QSLMSG_INTL`は元ADIFを変更せず、値を厳密なUTF-8として読み、失敗した場合はShift_JISで読み直してCSVへ出力します。どちらでも読めない値はUTF-8置換文字を使って警告し、置換文字や非表示文字を含む値も警告します。両方の文字コードとして読める場合はUTF-8を優先しますが、バイト列だけで文字コードを一意に判定できるわけではありません。
+
+## `check` 初版
+
+[`config.yaml.example`](config.yaml.example)は設定形式を示すテンプレートで、記載されたホスト名・ユーザー名・パスは実在の接続先ではありません。`cp config.yaml.example config.yaml`で実行用設定を作り、すべての`host`と`path`を自分の環境に合わせて書き換えてください。`host`には`~/.ssh/config`に登録済みのSSH alias、リモートの`path`にはそのホスト上の絶対パスを指定します。使わない保存先の項目は削除してください。設定した保存先のどれかを確認・読み込みできない場合は、部分結果を出さず終了します。
+
+`log_sources`はディレクトリまたは`wsjtx_log.adi`そのものを指定でき、一度の`check`ですべての設定項目を順に調べます。ディレクトリ指定では`wsjtx_log.adi`、`ALL.TXT`、`YYYYMM_ALL.TXT`、`YYYY-MM-ALL.TXT`を探索し、シンボリックリンクは追跡しません。
+
+設定はPyYAMLの`safe_load`で読み、型とキーを検証します。ログは読み取り専用で、対象ADIF/通信記録ファイルのシンボリックリンクは追跡しません。通信記録は確認済みのWSJT-X/JTDX行形式だけを抽出し、未知のヘッダー・状態行は無視、解析対象らしい不正行は警告して後続行を処理します。
+
+```text
+uv run qsltriage check output/eqsl-inbox-example.adi --config config.yaml --output-dir output
+```
+
+各実行で`check-<入力名>-<UTC時刻>.json`を新規作成し、設定されたすべての保存先からADIFと対応する通信記録を読みます。ADIFから相手局・UTC時刻・当方局・Mode/Submode・Bandが一意に一致する元レコードを取り出せた場合だけ、同じstemの`.adi`を出力します。ADIF本文は再構成せず保持します。複数一致、情報不足、Band差、SWLは`HOLD`にします。通信記録は相手局コールサイン完全一致とUTC時刻±設定許容差で関連行を検索し、方向・時刻・モード等・行番号・原文をJSON根拠へ記録しますが、通信記録だけではQSO成立・不成立を判断しません。ADIF一致がなくても通信記録の一致行があれば`COMMUNICATION_LOG_MATCH_NOT_CONFIRMED`の`HOLD`とし、どちらにも一致しないこともログ不存在の証明とは扱いません。壊れた行は警告して後続行の解析を続けます。暫定判断と未検証事項は[仕様書](SPEC.md)と[決定ログ](DECISIONS.md)を参照してください。
 
 ## 設計資料
 

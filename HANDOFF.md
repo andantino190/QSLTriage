@@ -4,14 +4,16 @@
 
 ## 変更・確認
 
-- `SPEC.md`を現行仕様として更新。`check`候補はJSON、レビューHTMLは常置してファイル選択で読み込み、判定・状態・承認・メモのみ編集し、`-reviewd`付きの別JSONを保存する。
-- `DECISIONS.md`で旧CSV決定を履歴として明示し、JSON・HTMLレビュー・明示承認後の外部操作を記録。`fetch`のBOM付きCSVは従来どおり維持。
-- アプリ登録用ADIFは必要な成果物だが、生成時期・方法・元ADIFの扱いはデータ精査まで未決。設計書の古い入力パスやCSV/ADIF出力前提を正本に合わせ、`AGENTS.md`に作業前の文書矛盾確認を追加。
-- `git diff --check -- DECISIONS.md SPEC.md kickoff/eqsl-inbox-review-tool-design.md AGENTS.md`: 成功。全体の`git diff --check`は、今回変更していない`kickoff/todo-20261127.md` 19行目末尾の空行で失敗。
-- 文書のみの変更のためテストは未実施。
+- `config.yaml`（Git管理対象外）と`config.yaml.example`は従来どおりローカルJTDX 1件・リモート8パス。`check.py`は各設定ディレクトリからADIFと対象ALL.TXT系を列挙し、一度のcheckで検索する。単独の`wsjtx_log.adi`指定はADIFのみ。
+- `src/qsltriage/alltxt.py`を追加し、確認済みWSJT-X Rx/Tx、JTDX送信・受信デコード形式を解析。完全一致コールサインとUTC許容時刻内の行をJSON根拠に追加する。JTDX受信行の未記録Mode/周波数は空のまま、通信記録だけではHOLD、ADIF新規生成なし。
+- 不正行は行番号付き警告で継続、状態・未知形式行は無視、対象ファイルのsymlinkは追跡しない。通信記録は100 MiB上限、UTF-8不正バイトは置換して警告。WSJT-X 2桁年は暫定的に2000年代として扱う。
+- `tests/test_alltxt.py`と`tests/test_check.py`で形式解析、日付境界、CALL完全一致、全対象ファイル名、ローカル/模擬リモート列挙、symlink、読込失敗、ADIF挙動維持を確認。`uv run pytest -q`: 44 passed。`uv run ruff check src/qsltriage tests`、`uv run ruff format --check src/qsltriage tests`、対象の追跡ファイルに対する`git diff --check`も成功。
+- `README.md`、`SPEC.md`、`DECISIONS.md`、この引き継ぎを実装に整合。通信記録の実ホスト試験は未実施。
+- `config.yaml.example`の9項目は維持しつつ、SSH alias・アカウント名・個別プロファイル名を一般的な例示値に置換。READMEに全`host`/`path`の書き換え、SSH alias設定、不要項目の削除を明記し、SPECの実データ確認表は匿名化してテンプレート値が実接続先ではないと説明。
+- 検証: `uv run python -c 'import yaml; s=yaml.safe_load(open("config.yaml.example"))["log_sources"]; assert len(s) == 9 and sum("host" in x for x in s) == 8'`で9件（ローカル1・リモート8）を確認。`git diff --check -- README.md SPEC.md HANDOFF.md`と`uv run python -c 'from pathlib import Path; assert all(x == x.rstrip() for x in Path("config.yaml.example").read_text().splitlines())'`も成功。文書・設定例のみのためアプリテストは未実施。
 
 ## 残作業
 
-- この依頼は文書整合で停止。ユーザーのコミットを待ち、こちらではコミットしない。次工程の開始後、`check`実装前にリモートSSH接続を確認し、`.local`の名前解決に失敗した場合は中断してIDE再起動を依頼する。
-- `check`、レビューHTML、`apply`は未実装。候補JSONのスキーマ・一意キー・承認状態の内部表現、レビュー済みJSONの具体的な保存方式、アプリ登録用ADIFの生成時期・方法・必要ヘッダー・重複判定は未決。
-- 非UTF-8の`QSLMSG_INTL`の文字コードは常に一意とは限らない。曖昧な値の復元結果は必要に応じて人が確認する。未確認限定の絞り込み結果は未検証。
+- 今回追加した通信記録の列挙・読み込みは実ホストで未確認。実データの別日/複数バージョンで時刻と行形式を照合し、2桁年の暫定解釈を再検討する。
+- 通信記録だけのQSO成立判定、SWL、レビューHTML/`-reviewd`、アプリ用ADIFヘッダーとアプリ内重複確認は未実装・未検証。
+- 元ログ、`output/`の既存fetchファイル、既存の`kickoff/todo-20261127.md`変更と未追跡`.DS_Store`は変更していない。コミット・プッシュは行っていない。

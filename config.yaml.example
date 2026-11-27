@@ -1,0 +1,26 @@
+# Copy this file to config.yaml, then replace every example host/path with values for your environment.
+# SSH host values must be aliases already configured in ~/.ssh/config.
+# Remote paths are absolute paths on the corresponding host; remove sources you do not use.
+# Finds wsjtx_log.adi, ALL.TXT, YYYYMM_ALL.TXT, and YYYY-MM-ALL.TXT in directories.
+tolerance_minutes: 10
+log_sources:
+  # Local path: ~ expands to the home directory of the machine running this command.
+  - path: "~/Library/Application Support/JTDX"
+  # Replace mac-logs with an SSH alias and your-mac-user with the remote account name.
+  - host: mac-logs
+    path: "/Users/your-mac-user/Library/Application Support/WSJT-X"
+  - host: mac-logs
+    path: "/Users/your-mac-user/Library/Application Support/WS"
+  - host: mac-logs
+    path: "/Users/your-mac-user/Library/Application Support/JTDX"
+  - host: mac-logs
+    path: "/Users/your-mac-user/Library/Application Support/JTDX - profile-a"
+  - host: mac-logs
+    path: "/Users/your-mac-user/Library/Application Support/JTDX - profile-b"
+  - host: mac-logs
+    path: "/Users/your-mac-user/Library/Application Support/JTDX - profile-c"
+  # Replace linux-logs and your-linux-user for your Linux SSH host/account.
+  - host: linux-logs
+    path: "/home/your-linux-user/.local/share/JTDX"
+  - host: linux-logs
+    path: "/home/your-linux-user/.local/share/WSJT-X"

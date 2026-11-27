@@ -1,11 +1,11 @@
 # QSL Triage 仕様
 
 更新日: 2026-11-27
-状態: `fetch`実装済み。`check`は未実装、`apply`は入口のみ。
+状態: `fetch`実装済み。`check`はADIF照合とALL.TXT系の根拠検索を実装済み（QSO確定判定/SWLは未実装）。レビューHTMLは未実装、`apply`は入口のみ。
 
 この仕様は [`kickoff/todo-20261116.md`](kickoff/todo-20261116.md) をCLIの基準とし、`fetch`については後続の [`kickoff/todo-20261125.md`](kickoff/todo-20261125.md) を優先する。[`kickoff/eqsl-inbox-review-tool-design.md`](kickoff/eqsl-inbox-review-tool-design.md) と [`kickoff/eqsl-agent-handoff-notes.md`](kickoff/eqsl-agent-handoff-notes.md) は背景資料として参照する。これらには更新前の方針や未確認の入力候補が残るため、現在の入力先、`check`、レビュー支援、アプリ登録用ADIFに関する仕様は本書を優先する。
 
-`check`とレビュー支援は未実装のため、ここに記す入出力や手順は現時点の設計案である。実装・実データでの検証中に、より安全で保守しやすい方法が見つかった場合は、既存ログを読み取り専用とすること、人の明示的な確認なしに外部状態を変更しないことを守ったうえで、仕様を見直してよい。
+`check`はADIF同士の限定照合に加え、WSJT-X/JTDXの対応する通信記録を検索して候補JSONに根拠を出力する。通信記録だけからQSO成立・不成立を判定したり、ADIFを新規生成したりはしない。SWL判定、レビュー支援、外部操作は未実装であり、未確定事項はHOLDと警告にする。既存ログを読み取り専用とし、人の明示的な確認なしに外部状態を変更しない範囲で、実データによる検証後に仕様を見直してよい。
 
 ## 目的
 
@@ -27,14 +27,19 @@ eQSL.ccの未確認Inboxを取得し、WSJT-X/JTDXのADIFログや通信記録�
 
 ### `check`
 
-- `fetch`の出力と、設定ファイルで指定したWSJT-X/JTDXログ保存先を入力する。ログ保存先にはローカルパスとリモートホスト上のパスの両方を指定できる。ローカルは直接読み取り、リモートは既存のOpenSSH設定と公開鍵認証を使って読み取り専用で参照する。
+- `qsltriage check <fetch出力ADIF> [--config config.yaml] [--output-dir output]`で実行する。YAMLの`log_sources`は`path`必須、`host`任意とし、`path`はログディレクトリまたは`wsjtx_log.adi`を指定する。一度の実行ですべての設定項目を順に探索する。ディレクトリ指定では直下の`wsjtx_log.adi`、`ALL.TXT`、`YYYYMM_ALL.TXT`、`YYYY-MM-ALL.TXT`を検索する。単独ファイル指定は従来どおり`wsjtx_log.adi`のみを対象とする。ローカルパスを直接読み、リモートは既存OpenSSH設定のホストaliasと公開鍵認証を使う。設定はPyYAMLの`safe_load`で読み、トップレベルのキー、必須値、値の型を検証する。
+- 対象ADIF/通信記録ファイルがシンボリックリンクなら除外し、リンク先を追跡しない。読めない入力や設定を空ログ扱いにせず、利用者向けエラーとして終了する。各通信記録ファイルは100 MiBを上限とし、上限超過時は不完全な結果を出さず終了する。
+- ADIFは長さ指定フィールドをバイト単位で読み、完全なレコード本文を保持する。フィールド長・タグ不正などの壊れたレコードはレコード番号付き警告を出し、次の`<EOR>`以降の解析を続ける。Inbox文書に`<EOH>`がない場合、サイズ上限超過、読み取り失敗は安全にエラー終了する。ログ側の`<EOH>`欠落など文書全体の形式不正は該当ログを警告付きで除外し、他のログとInbox処理は続行する。
 - eQSL項目をローカル記録と照合し、判定、理由、照合根拠などをバージョン情報付きJSONの候補ファイルに出力する。複数行にわたる根拠をそのまま扱いやすくし、CSVの改行・引用符のエスケープを人が意識せずに済むよう、候補形式にはJSONを用いる。
 - 判定は`ACCEPT`、`REJECT`、`HOLD`の3分類とし、理由コードや提案アクションは別フィールドにする。分類だけで外部操作を行わない。
+- 初版は相手局コールサイン完全一致とUTC時刻±設定許容差でログ候補を探す。一意候補で当方局・有効Mode/Submode・Bandも一致する場合のみ`ACCEPT`とし、同じ元ADIFレコードを別ADIF成果物へ本文無改変で出力する。同じローカルADIFレコードが複数Inbox項目に割り当たる場合は、重複登録を避けるため該当候補をすべて`HOLD`とする。候補複数や複数項目の食い違いは`HOLD`、単独のModeまたは当方局不一致は`REJECT`、Band不一致・欠落は`HOLD`とする。
+- 初版が出力するADIFは`<EOH>`だけの最小ヘッダーを付ける。ログ管理アプリが追加ヘッダーを必要とするかは未検証。通信記録からADIFを新規生成しない。
+- ADIF一致がなく、通信記録に完全一致コールサインとUTC許容時刻内の行もない項目は`ADIF_MATCH_NOT_FOUND_COMMUNICATION_LOG_NOT_FOUND`として`HOLD`にする（利用可能なADIFがない場合は`NO_ADIF_LOGS_AVAILABLE`）。一致行があれば方向、時刻、モード等、周波数、行番号、原文を根拠に追加し、`COMMUNICATION_LOG_MATCH_NOT_CONFIRMED`の`HOLD`にする。通信記録の欠落や片方向だけの記録はQSO不存在・不成立を証明せず、通信記録だけで分類を確定しない。SWLも個別に自動判定せず`HOLD`にする。
 - SWLレポートを照合できた場合は、次の文をコピーできるフィールドに含める。交信相手が特定できない場合は`CQ`を使う。
 
   `Confirming your SWL report Worked with {交信相手のコールサインまたはCQ} TNX.`
 
-- ログ管理アプリ用ADIFは必要な成果物とする。ただし、どの項目からいつ、どの方法で生成するか（既存ADIFレコードをそのまま使うか、通信記録から生成するかを含む）はデータ精査まで未決とする。必須フィールドを確認できない場合は推測して生成せず、HOLDとして報告する。
+- ログ管理アプリ用ADIFは必要な成果物とする。初版は、ADIF照合で厳密かつ一意に一致した既存レコードだけを本文無改変で出力する。通信記録から新規作成する条件・時期・方法は未決であり、必須値を確認できない場合は推測せずHOLDとする。
 
 ### レビュー支援
 
@@ -56,50 +61,50 @@ eQSL.ccの未確認Inboxを取得し、WSJT-X/JTDXのADIFログや通信記録�
 - 日時はUTCとして比較し、初期許容差は前後10分。
 - eQSLの相手局コールサインと当方コールサイン、ローカルADIFの`CALL`と`STATION_CALLSIGN`を比較する。
 - 相手局のサフィックス有無を検出するためベースコールを比較してよいが、ベースコール一致だけで自動的にQSO一致としない。元の完全なコールサインと根拠を候補に残す。
-- `wsjtx_log.adi`がシンボリックリンクの場合は対象外とする。該当レコードをログ管理アプリ用に出力する場合、元ADIFレコード本文を再構成・正規化せず保持する。
-- Bandは入力・出力に保持する。ADIF照合でBandが不一致のときの扱いは実データ確認後に決定する。
+- `wsjtx_log.adi`と対象通信記録がシンボリックリンクの場合は対象外とする。該当ADIFレコードをログ管理アプリ用に出力する場合、元ADIFレコード本文を再構成・正規化せず保持する。
+- Bandは入力・出力に保持する。初版はBand不一致またはローカルBand欠落をHOLDとし、別の扱いは実データ確認後に検討する。
 
 ### 通常のQSO
 
 | 条件 | 判定案 | 理由・扱い |
 |---|---|---|
-| 相手局コールサイン、UTC時刻、Modeが一致 | ACCEPT候補 | ローカルADIFに記録あり。自動Confirmはしない |
-| 相手局コールサインと時刻が一致するがModeが違う | REJECT候補 | `MODE_MISMATCH`。ADIFの値と根拠を示す |
+| 相手局CALL、UTC時刻、Mode/Submode、当方`STATION_CALLSIGN`、Bandが一致 | ACCEPT候補 | 一意一致の元ADIF本文を保持。自動Confirmはしない |
+| 相手局CALLと時刻が一意に一致し、他の条件は一致するがModeだけが違う | REJECT候補 | `MODE_MISMATCH`。ADIFの値と根拠を示す |
 | 相手局側の`/P`等だけが異なり、当方コールサインは`STATION_CALLSIGN`と一致 | HOLD候補 | `OUTBOX_FIX`として記録し、Rejectしない |
-| 当方コールサインがローカルADIFの`STATION_CALLSIGN`と異なる | REJECT候補 | `MY_CALLSIGN_MISMATCH` |
-| ADIFに一致がない | HOLD候補 | 通信記録検索の対象。検索が実装されるまでは未確定として扱う |
+| 相手局CALL・時刻が一意に一致し、他の条件は一致するが当方局だけが違う | REJECT候補 | `MY_CALLSIGN_MISMATCH` |
+| ADIFに一致がなく、通信記録にも一致行がない | HOLD候補 | 通信記録が欠落している可能性があるため、QSO不成立とは扱わない |
 
-複数のログ候補が同じ許容時間内にある場合や、複数条件が食い違う場合は自動確定せずHOLDとする。詳細な優先順位は実ログの例を確認して決める。
+複数のログ候補が同じ許容時間内にある場合、複数条件が食い違う場合、または複数Inbox項目が同じADIFレコードを指す場合は自動確定せずHOLDとする。詳細な優先順位は実ログの例を確認して見直す。
 
 ### 通信記録とSWL
 
-`ALL.TXT`、`YYYYMM_ALL.TXT`の判定は、実ファイルの書式と送受信の識別方法を確認してから実装する。現時点の設計案は次のとおり。
+`check`は次の通信記録行を解析し、受信Inboxの相手局コールサインとUTC時刻±設定許容差で関連する行を検索する。
 
-- 当方または相手局のRR73/RRRを記録で確認できる、またはシグナルレポートの送受信を両方確認できる場合はQSO成立候補とする。
-- 対象時刻前後に相手局の信号を受信しているが成立条件を確認できない場合は`QSO_INCOMPLETE`のREJECT候補とし、該当行を根拠に添える。
-- 該当通信記録がない場合は`NO_LOG_RECORD`候補とする。
-- SWLは通常QSOと分けて判定する。日時・Modeが一致するADIF QSOと、通信記録上の交信相手の一致を確認できればConfirm候補とし、コピー用文面を作る。通信記録がない場合のReject候補を含め、それ以外はHOLDとする。
-
-判定には元ファイル名、行番号または該当行、関連時刻を根拠として記録する。文面に入れる交信相手の特定方法と`CQ`を選ぶ条件は、通信記録サンプルを確認して確定する。
+- WSJT-X形式は`YYMMDD_HHMMSS`、周波数、`Rx`/`Tx`、Mode、SNR、DT、音声周波数、デコード文の列を解析する。
+- JTDX形式は`YYYYMMDD_HHMMSS`の送信`Transmitting ... MHz + ...Hz Mode: ...`行と、SNR・DT・音声周波数・`~`・デコード文の受信行を解析する。受信行に記録されないMode/周波数は推測せず空値とする。
+- 解析した方向・日時・Mode/周波数・SNR/DT/音声周波数・ファイル名・場所・行番号・原文をJSONの`COMMUNICATION_LOG`根拠に保存する。相手局はトークン完全一致とし、コールサインの一部一致やサフィックスを除いた一致は使わない。
+- 不正な通信行は行番号付き警告としてスキップし、後続行の解析を続ける。認識しないヘッダー・状態行は無視する。UTF-8として不正なバイトは置換文字で読み、警告する。警告数は上限を設ける。
+- 現段階ではRR73/RRRやレポート交換の一方向/双方向をQSO成立条件へ変換しない。通信記録は候補提示の根拠に限定し、通信記録だけ一致した候補は必ずHOLDとする。SWL向け判断、通信記録由来ADIF生成も未実装。
 
 ## 入力ログ
 
-次の表は確認済みのリモート入力パスであり、Macから公開鍵認証SSHで読み取った。設定ではこのほかローカルパスも指定できるが、表に未確認のローカル候補は記載しない。ADIFはシンボリックリンクをたどらない。
+次の表は特定環境で確認した入力先の構成を、アカウント名・ホスト名・個別プロファイル名を伏せて示した履歴である。`mac-logs`、`linux-logs`、`<mac-user>`、`<linux-user>`は説明用の置き換えで、実際の接続先やそのまま使える設定値ではない。ローカルJTDXディレクトリは確認時に存在したが、直下に`wsjtx_log.adi`はなかった。ADIF/通信記録のシンボリックリンクはたどらない。
 
-| Host | Path | 確認状況 |
+| Source / SSH alias example | Example path (anonymized) | Previous check |
 |---|---|---|
-| `m1p.local` | `/Users/shitoh/Library/Application Support/WSJT-X/` | 存在。ADIFと`ALL.TXT`あり。ADIFは通常ファイル |
-| `m1p.local` | `/Users/shitoh/Library/Application Support/WS/` | 存在。ADIFは通常ファイル。`YYYY-MM-ALL.TXT`あり。WSJT-X派生版 |
-| `m1p.local` | `/Users/shitoh/Library/Application Support/JTDX/` | 存在。`wsjtx_log.adi`は`../WSJT-X/wsjtx_log.adi`へのシンボリックリンクなのでADIF対象外 |
-| `m1p.local` | `/Users/shitoh/Library/Application Support/JTDX - akigase/` | 存在。ADIFは通常ファイル、月次ALL.TXTあり |
-| `m1p.local` | `/Users/shitoh/Library/Application Support/JTDX - kabasaka/` | 存在。ADIFは通常ファイル、月次ALL.TXTあり |
-| `m1p.local` | `/Users/shitoh/Library/Application Support/JTDX - kawagoe/` | 存在。ADIFは通常ファイル、月次ALL.TXTあり |
-| `w541u.local` | `/home/shitoh/.local/share/JTDX` | 存在。`wsjtx_log.adi`は`../WSJT-X/wsjtx_log.adi`へのシンボリックリンクなのでADIF対象外。月次ALL.TXTあり |
-| `w541u.local` | `/home/shitoh/.local/share/WSJT-X` | 存在。ADIFと`ALL.TXT`あり。ADIFは通常ファイル |
+| Local | `~/Library/Application Support/JTDX/` | ディレクトリ存在。`wsjtx_log.adi`なし |
+| `mac-logs` | `/Users/<mac-user>/Library/Application Support/WSJT-X/` | 存在。ADIFと`ALL.TXT`あり。ADIFは通常ファイル |
+| `mac-logs` | `/Users/<mac-user>/Library/Application Support/WS/` | 存在。ADIFは通常ファイル。`YYYY-MM-ALL.TXT`あり。WSJT-X派生版 |
+| `mac-logs` | `/Users/<mac-user>/Library/Application Support/JTDX/` | 存在。`wsjtx_log.adi`は`../WSJT-X/wsjtx_log.adi`へのシンボリックリンクなのでADIF対象外 |
+| `mac-logs` | `/Users/<mac-user>/Library/Application Support/JTDX - profile-a/` | 存在。ADIFは通常ファイル、月次ALL.TXTあり |
+| `mac-logs` | `/Users/<mac-user>/Library/Application Support/JTDX - profile-b/` | 存在。ADIFは通常ファイル、月次ALL.TXTあり |
+| `mac-logs` | `/Users/<mac-user>/Library/Application Support/JTDX - profile-c/` | 存在。ADIFは通常ファイル、月次ALL.TXTあり |
+| `linux-logs` | `/home/<linux-user>/.local/share/JTDX` | 存在。`wsjtx_log.adi`は`../WSJT-X/wsjtx_log.adi`へのシンボリックリンクなのでADIF対象外。月次ALL.TXTあり |
+| `linux-logs` | `/home/<linux-user>/.local/share/WSJT-X` | 存在。ADIFと`ALL.TXT`あり。ADIFは通常ファイル |
 
-元候補の`m1p.local:/Users/shitoh/Library/Application Support/WSJTX/`は存在せず、ハイフンを含む`WSJT-X`が実在する。`WS`は実在するが、以前の候補には余分な`Li/`が入っていた。WSはWSJT-X派生版で、確認した`2026-10-ALL.TXT`の送信行はWSJT-Xと同じ列構成だった。月次ファイル名は`YYYY-MM-ALL.TXT`として扱う。JTDX側のADIFリンク先は別に確認済みの`WSJT-X`ディレクトリにあるため、リンクをたどらずその通常ファイルを対象にする。
+確認時に候補パスと実際のディレクトリ名に差があり、`WSJT-X`のようにハイフンを含む名前や、複数のJTDXプロファイルが存在した。`WS`はWSJT-X派生版で、確認した月次ALL.TXTの送信行はWSJT-Xと同じ列構成だった。月次ファイル名は`YYYY-MM-ALL.TXT`として扱う。JTDX側のADIFリンク先は別に確認した`WSJT-X`ディレクトリにあるため、リンクをたどらずその通常ファイルを対象にする。表のパスは匿名化された確認記録であり、現在の利用者がそのまま設定に流用できる保証はない。
 
-対象ファイルは`wsjtx_log.adi`、`ALL.TXT`、`YYYYMM_ALL.TXT`、`YYYY-MM-ALL.TXT`に限定する。別ファイルを対象に加える場合は設定で明示する。
+一度のcheckで調べる場所は[`config.yaml.example`](config.yaml.example)の9項目（ローカル1、リモート8）をひな型としている。実行前に各`host`と`path`を利用者の環境に合わせて置き換え、不要な項目を削除する。各ディレクトリから`wsjtx_log.adi`と対象名の通信記録を読み取り、通信記録は最大100 MiBまでとする。別のADIF/通信記録保存場所は設定へ明示する。単独の`wsjtx_log.adi`ファイルを指定した場合、その親ディレクトリの通信記録は探索しない。
 
 ### 実データで確認した形式
 
@@ -115,20 +120,20 @@ eQSL.ccの未確認Inboxを取得し、WSJT-X/JTDXのADIFログや通信記録�
 
 候補ファイルはバージョン情報を含むJSON形式とする。少なくとも次の情報を出力する。
 
-- Inbox項目の一意キーと受信内容（コールサイン、当方コールサイン、日時、Band、Mode、QSL Message）
+- 暫定候補IDと受信内容（コールサイン、当方コールサイン、日時、Band、Mode、QSL Message）
 - 判定（ACCEPT/REJECT/HOLD）、提案アクション、理由コードと理由
 - 根拠ファイル、場所、行またはADIFレコードの情報。通信記録の該当行など複数行にわたる根拠も保持する
 - 人による確認・承認状態、メモ、将来のapply結果
 - SWL向けコピー用文面（該当する場合）
 
-JSONのスキーマとバージョン移行、一意キーの作り方、承認状態の内部表現、`-reviewd`ファイルを出力する具体的な保存方式は実装時に確定する。
+初版の候補JSONは`schema_version: 1`、`candidates`配列、未レビュー状態（`UNREVIEWED`、未承認、空メモ）を使う。候補IDは入力ファイル名・レコード番号・元レコード本文から作るSHA-256で、入力を改名または並べ替えると変化する暫定キーである。長期のInbox一意キーとスキーマ移行は未決。
 
 ## 設定・技術方針
 
 - プロジェクトの実行環境と依存関係はuvで管理し、Python 3.15を使用する。
-- ログ接続先や照合許容差の設定形式は`config.yaml`（YAML）とする。PyYAMLの`safe_load`で読み込み、読み込み後に必須キーと型を検証する。パスワード等の秘密情報は設定へ含めない。設定例は実ログの場所が確定してから作る。
+- ログ接続先や照合許容差の設定形式は`config.yaml`（YAML）とする。PyYAMLの`safe_load`で読み込み、読み込み後に必須キーと型を検証する。パスワード等の秘密情報は設定へ含めない。`config.yaml.example`は形式を示す匿名化済みテンプレートで、ホストaliasとパスは実行前に利用者の環境に合わせて置き換える。
 - パスワードは`getpass`相当の非表示入力で毎回受け取る。コマンドライン引数や設定ファイルに含めない。
-- SSHは既存の公開鍵・`~/.ssh/config`を利用するOpenSSHクライアントを呼び出す案。秘密鍵をアプリ設定へ複製しない。macOSのOpenSSH 9.0以降では`scp`が既定でSFTPプロトコルを使うため、旧SCPプロトコルやリモート`scp`実行を暗黙に前提としない。転送はSFTPまたはSSHストリームを使い、旧プロトコルが必要な場合だけ`scp -O`を明示して接続先で確認する。空白を含む実ログパスも実際のOpenSSHクライアントで検証する。
+- SSHは既存の公開鍵・`~/.ssh/config`を利用するOpenSSHクライアントで接続する。リモートでは小さなPython処理で通常ファイルのADIF/通信記録を列挙・読み込みし、SSH標準出力経由で受け取る。秘密鍵をアプリ設定へ複製せず、`scp`には依存しない。今回追加した通信記録の列挙・読み込みは実ホスト未確認。
 - eQSLの取得は公式DownloadInBoxインターフェースを使う。通信は標準ライブラリを優先し、取得内容とエラーを分けて扱う。
 - ADIFは元レコードを忠実に保つ要件があるため、一般パーサーで再シリアライズせず、実例を見て必要最小限の境界・フィールド抽出を設計する。
 - `fetch`出力のCSVと`check`候補のJSONは用途を分ける。CSV、JSON、日時、SQLiteなどPython標準ライブラリで足りる部分は追加依存を避ける。Playwrightはapplyを設計・実装する段階まで依存に追加しない。
@@ -137,20 +142,21 @@ JSONのスキーマとバージョン移行、一意キーの作り方、承認�
 ## 開発フェーズ
 
 1. **設計・環境**: README、仕様、選定記録、引き継ぎ、uv/pytest/Ruff設定を整備する。
-2. **取得と基本照合**: fetchは実装済み。設定したローカル・リモートパスの読み取り、ADIF照合、JSON候補生成、レビュー支援HTML、ログ管理アプリ用ADIF生成は未実装。
-3. **通信記録とSWL**: ALL.TXT解析、QSO成立判定、SWL候補とコピー用文面を追加する。ログ管理アプリ用ADIFは必要な成果物とし、生成時期・方法はデータ精査後に決定する。
+2. **取得と基本照合**: fetchとADIF check（ローカル/SSH読込、壊れたレコードの警告・継続、JSON候補、厳密一致レコードのADIF出力）を実装済み。レビュー支援HTMLは未実装。
+3. **通信記録とSWL**: 対応ALL.TXT系の探索・形式解析と候補根拠出力を実装済み。通信記録のみのQSO成立判定、SWL候補とコピー用文面は未実装。通信記録からのADIF生成は、必須項目とログ管理アプリの要件を実データで確認してから決定する。
 4. **人の承認後の反映**: applyで承認済み候補のみを扱う。画面変更や一意特定失敗時は停止する。
 
 ## 未決事項
 
-- ALL.TXTの時刻がUTCであることを別日・複数バージョンでも確認する。
+- ALL.TXTの時刻がUTCであることを別日・複数バージョンでも確認する。WSJT-Xの2桁年は暫定的に2000年代として扱うため、対象期間が広がる場合は年の解釈を再検討する。
 - JTDXの別バージョンでも`Transmitting`行と受信デコード行が同じ形式か確認する。
-- JTDXの状態行・部分データ行をどこまで候補根拠として使うか。
+- JTDXの状態行・部分データ行を今後候補根拠として使う必要があるか（現状は無視し、デコード行としては扱わない）。
 - 複数候補、Band不一致、サフィックス差の扱いと保留条件。
 - eQSL DownloadInBoxの未確認限定結果の検証と候補の一意キー。
 - `QSLMSG_INTL`の非UTF-8値の文字コードは常に一意とは限らないため、判定が曖昧な値があれば内容を確認する。
-- 候補JSONのスキーマ・バージョン移行、一意キー、人による承認状態の内部表現。
-- ログ管理アプリ用ADIFの生成時期・生成方法（元ADIFの直接利用か通信記録からの生成か）、必要なヘッダーと重複判定。
+- 候補JSON v1からの移行、入力名やレコード順変更に耐えるInbox一意キー、人による承認状態の永続化。
+- ログ管理アプリが最小`<EOH>`ヘッダー以外に必要とするADIFヘッダーと重複判定。現在の`.adi`出力が同アプリに受理されるか未検証。
+- 通信記録の完全一致行をQSO成立/不成立へ変換する基準、SWL判定、通信記録から新規ADIFを作成する条件・時期・必要項目。
 - レビュー済みJSONの具体的な保存方式と保存期間。
 
 2026-11-16の通常権限コマンドでは`.local`名を解決できなかったが、SSHを昇格実行すると両ホストへ接続でき、限定したパス情報とログサンプルを読み取り確認した。未確認の形式差は推測で確定しない。

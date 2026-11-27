@@ -2,8 +2,10 @@ from pathlib import Path
 
 import pytest
 
+from qsltriage import check as check_module
 from qsltriage import fetch as fetch_module
 from qsltriage import main
+from qsltriage.check import CheckError
 from qsltriage.fetch import FetchError
 
 
@@ -44,3 +46,48 @@ def test_fetch_cli_does_not_print_exception_details(
     output = capsys.readouterr().err
     assert "hidden-value" not in output
     assert "request failed" in output
+
+
+def test_check_cli_passes_input_config_and_output_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    inbox = tmp_path / "inbox.adi"
+    config = tmp_path / "config.yaml"
+    output_dir = tmp_path / "output"
+    candidate_path = output_dir / "candidates.json"
+    adif_path = output_dir / "matched.adi"
+    received = {}
+
+    def fake_check(inbox_path, config_path, requested_output_dir):
+        received.update(
+            inbox=inbox_path,
+            config=config_path,
+            output_dir=requested_output_dir,
+        )
+        return check_module.CheckResult(candidate_path, adif_path, 3, ())
+
+    monkeypatch.setattr("qsltriage.check.run_check", fake_check)
+
+    main(
+        ["check", str(inbox), "--config", str(config), "--output-dir", str(output_dir)]
+    )
+
+    assert received == {"inbox": inbox, "config": config, "output_dir": output_dir}
+    output = capsys.readouterr().out
+    assert str(candidate_path) in output
+    assert str(adif_path) in output
+
+
+def test_check_cli_prints_safe_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fail_check(*args, **kwargs):
+        raise CheckError("invalid configuration")
+
+    monkeypatch.setattr("qsltriage.check.run_check", fail_check)
+
+    with pytest.raises(SystemExit) as error:
+        main(["check", str(tmp_path / "inbox.adi")])
+
+    assert error.value.code == 1
+    assert "invalid configuration" in capsys.readouterr().err
