@@ -254,7 +254,7 @@ def test_check_searches_alltxt_filenames_locally_and_remotely(
         item for item in candidate["evidence"] if item["type"] == "COMMUNICATION_LOG"
     ]
     assert candidate["classification"] == "HOLD"
-    assert candidate["reason_code"] == "COMMUNICATION_LOG_MATCH_NOT_CONFIRMED"
+    assert candidate["reason_code"] == "COMMUNICATION_LOG_RR73_NOT_FOUND"
     assert {item["file"] for item in communication_evidence} == {
         "ALL.TXT",
         "202601_ALL.TXT",

@@ -60,21 +60,30 @@ eQSL.ccの未確認Inboxを取得し、WSJT-X/JTDXのADIFログや通信記録�
 
 - 日時はUTCとして比較し、初期許容差は前後10分。
 - eQSLの相手局コールサインと当方コールサイン、ローカルADIFの`CALL`と`STATION_CALLSIGN`を比較する。
-- 相手局のサフィックス有無を検出するためベースコールを比較してよいが、ベースコール一致だけで自動的にQSO一致としない。元の完全なコールサインと根拠を候補に残す。
+- 相手局のサフィックス有無を検出するためベースコール（末尾の`/P`、`/QRP`、`/M`、`/MM`、`/AM`、1桁のエリア番号を除いた部分）を比較するが、ベースコール一致だけで自動的にQSO一致としない。元の完全なコールサインと根拠を候補に残す。前置形（`KH6/JA1XXX`等）や未知のsuffixはベースコールを作らず、完全一致だけで照合する。RR73とsuffixの判定順序・決定表は[SPEC_RR73_SUFFIX.md](SPEC_RR73_SUFFIX.md)に従う。
 - `wsjtx_log.adi`と対象通信記録がシンボリックリンクの場合は対象外とする。該当ADIFレコードをログ管理アプリ用に出力する場合、元ADIFレコード本文を再構成・正規化せず保持する。
-- Bandは入力・出力に保持する。初版はBand不一致またはローカルBand欠落をHOLDとし、別の扱いは実データ確認後に検討する。
+- Bandは入力・出力に保持する。Band不一致は相手局からの再送が必要なためREJECT、ローカルBand欠落はHOLDとする。
+- 同じADIFレコード本文が別の保存先にもある場合は1件として扱う（複数箇所の同一レコードは正常）。同じファイル内の重複は曖昧としてHOLDのまま。
 
 ### 通常のQSO
 
 | 条件 | 判定案 | 理由・扱い |
 |---|---|---|
-| 相手局CALL、UTC時刻、Mode/Submode、当方`STATION_CALLSIGN`、Bandが一致 | ACCEPT候補 | 一意一致の元ADIF本文を保持。自動Confirmはしない |
-| 相手局CALLと時刻が一意に一致し、他の条件は一致するがModeだけが違う | REJECT候補 | `MODE_MISMATCH`。ADIFの値と根拠を示す |
-| 相手局側の`/P`等だけが異なり、当方コールサインは`STATION_CALLSIGN`と一致 | HOLD候補 | `OUTBOX_FIX`として記録し、Rejectしない |
-| 相手局CALL・時刻が一意に一致し、他の条件は一致するが当方局だけが違う | REJECT候補 | `MY_CALLSIGN_MISMATCH` |
-| ADIFに一致がなく、通信記録にも一致行がない | HOLD候補 | 通信記録が欠落している可能性があるため、QSO不成立とは扱わない |
+評価は次の順で行い、先に決まった判定を後の条件で上書きしない。
 
-複数のログ候補が同じ許容時間内にある場合、複数条件が食い違う場合、または複数Inbox項目が同じADIFレコードを指す場合は自動確定せずHOLDとする。詳細な優先順位は実ログの例を確認して見直す。
+| 順 | 条件 | 判定案 | 理由コード・提案アクション |
+|---|---|---|---|
+| 1 | 一意の候補で当方局が`STATION_CALLSIGN`と違う（他の項目は見ない） | REJECT候補 | `MY_CALLSIGN_MISMATCH` / `REJECT` |
+| 2 | Mode/SubmodeまたはBandが違う（相手局のsuffix違いがあっても） | REJECT候補 | `MODE_MISMATCH`・`BAND_MISMATCH`・`MODE_AND_BAND_MISMATCH` / `REJECT` |
+| 3 | 相手局側のsuffixだけが異なる | HOLD候補 | `OUTBOX_FIX` / `FIX_OUTBOX`。Rejectしない |
+| 3 | すべて一致 | ACCEPT候補 | `ADIF_MATCH` / `CONFIRM`。一意一致の元ADIF本文を保持。自動Confirmはしない |
+| 4 | ADIFに一致がなく、通信記録の当方・相手局の交換にRR73/RRRがある | HOLD候補 | `COMMUNICATION_LOG_RR73_CONFIRMED` / `REGISTER_LOG`。ADIF登録を促す |
+| 4 | 同上だがRR73/RRRが別の当方コールサインで交わされている | REJECT候補 | `MY_CALLSIGN_MISMATCH` / `REJECT` |
+| 4 | ADIFに一致がなく、通信記録に相手局の痕跡はあるが交換にRR73/RRRがない | HOLD候補 | `COMMUNICATION_LOG_RR73_NOT_FOUND` / `REVIEW_LATER` |
+| 4 | ADIFにも、その時刻を含む通信記録にも痕跡がない | REJECT候補 | `NO_LOG_RECORD` / `REJECT`。通信記録が検出の最終手段のため |
+| 4 | ADIFに一致がなく、その時刻を含む通信記録がない | HOLD候補 | `COMMUNICATION_LOG_NOT_COVERED` / `REVIEW_LATER` |
+
+複数のログ候補（完全一致とsuffix違いを束ねたもの）が同じ許容時間内にある場合、ローカルのModeやBandが欠けている場合、または複数Inbox項目が同じADIFレコードを指す場合は自動確定せずHOLDとする。ADIFログ自体が使えない場合も、通信記録の内容によらずHOLDとする。候補JSONの`notes`には、相手局suffix違いを示す`PARTNER_SUFFIX_DIFFERS`などの補足を入れる。
 
 ### 通信記録とSWL
 
@@ -82,9 +91,9 @@ eQSL.ccの未確認Inboxを取得し、WSJT-X/JTDXのADIFログや通信記録�
 
 - WSJT-X形式は`YYMMDD_HHMMSS`、周波数、`Rx`/`Tx`、Mode、SNR、DT、音声周波数、デコード文の列を解析する。
 - JTDX形式は`YYYYMMDD_HHMMSS`の送信`Transmitting ... MHz + ...Hz Mode: ...`行と、SNR・DT・音声周波数・`~`・デコード文の受信行を解析する。受信行に記録されないMode/周波数は推測せず空値とする。
-- 解析した方向・日時・Mode/周波数・SNR/DT/音声周波数・ファイル名・場所・行番号・原文をJSONの`COMMUNICATION_LOG`根拠に保存する。相手局はトークン完全一致とし、コールサインの一部一致やサフィックスを除いた一致は使わない。
+- 解析した方向・日時・Mode/周波数・SNR/DT/音声周波数・ファイル名・場所・行番号・原文をJSONの`COMMUNICATION_LOG`根拠に保存する。相手局・当方局はトークン完全一致かベースコール一致で抽出し（どちらがsuffixを違えたかを検出するため）、部分一致は使わない。根拠には当方・相手局の交換の行かどうか（`exchange`）とRR73/RRRの行かどうか（`rr73`）を付け、交換の行（後続の73を含む）を先に並べる。JTDXの`Retransmitting`行と`+2450Hz`のような空白なし表記も送信行として読む。
 - 不正な通信行は行番号付き警告としてスキップし、後続行の解析を続ける。認識しないヘッダー・状態行は無視する。UTF-8として不正なバイトは置換文字で読み、警告する。警告数は上限を設ける。
-- 現段階ではRR73/RRRやレポート交換の一方向/双方向をQSO成立条件へ変換しない。通信記録は候補提示の根拠に限定し、通信記録だけ一致した候補は必ずHOLDとする。SWL向け判断、通信記録由来ADIF生成も未実装。
+- 交換の行は、デコード文の先頭2語が当方と相手局（順不同、ベースコール一致を含む）である行とする。3語目が`RR73`または`RRR`なら、向き（受信・送信）を問わずRR73確認とする。第三局同士の交換やCQは数えない。通信記録だけでACCEPTにはせず、登録を促すHOLDに留める。SWL向け判断、通信記録由来ADIF生成は未実装。
 
 ## 入力ログ
 

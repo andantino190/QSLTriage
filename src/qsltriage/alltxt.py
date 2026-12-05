@@ -15,7 +15,7 @@ WSJT_X_ROW_RE = re.compile(
 )
 JTDX_TX_ROW_RE = re.compile(
     r"^(?P<timestamp>\d{8}_\d{6})(?:\.\d+)?(?:\(\d+\))?\s+"
-    r"Transmitting\s+(?P<frequency>\d+(?:\.\d+)?)\s+MHz\s+\+\s+"
+    r"(?:Re)?Transmitting\s+(?P<frequency>\d+(?:\.\d+)?)\s+MHz\s+\+\s*"
     r"(?P<audio_frequency>\d+)Hz\s+(?P<mode>\S+):\s*(?P<message>.+)$",
     re.IGNORECASE,
 )
@@ -25,6 +25,34 @@ JTDX_RX_ROW_RE = re.compile(
     r"(?P<audio_frequency>\d+)\s+~\s+(?P<message>.+)$"
 )
 CALL_TOKEN_RE = re.compile(r"(?<![A-Z0-9/])[A-Z0-9]+(?:/[A-Z0-9]+)*(?![A-Z0-9/])")
+SUFFIX_SEGMENTS = frozenset({"P", "QRP", "M", "MM", "AM"})
+AREA_SUFFIX_RE = re.compile(r"\d")
+
+
+def base_call(callsign: str) -> str | None:
+    """Return the callsign without trailing suffixes such as /P, /QRP or /1.
+
+    Prefix forms such as KH6/JA1XXX and unknown suffixes return None, so
+    callers keep using exact callsign comparison for them.
+    """
+    parts = callsign.strip().upper().split("/")
+    while len(parts) > 1 and (
+        parts[-1] in SUFFIX_SEGMENTS or AREA_SUFFIX_RE.fullmatch(parts[-1])
+    ):
+        parts.pop()
+    if len(parts) != 1 or not parts[0]:
+        return None
+    return parts[0]
+
+
+def same_station(token: str, callsign: str) -> bool:
+    """True when the calls are equal or differ only by a trailing suffix."""
+    token = token.strip().upper()
+    callsign = callsign.strip().upper()
+    if token == callsign:
+        return True
+    token_base = base_call(token)
+    return token_base is not None and token_base == base_call(callsign)
 
 
 class CommunicationLogError(Exception):
@@ -48,11 +76,27 @@ class CommunicationRecord:
         normalized_call = callsign.strip().upper()
         return normalized_call in CALL_TOKEN_RE.findall(self.message.upper())
 
+    def message_tokens(self) -> tuple[str, ...]:
+        """Whitespace-separated message words, upper-cased, hash brackets removed."""
+        return tuple(
+            word.strip("<>")
+            for word in self.message.upper().split()
+            if word.strip("<>")
+        )
+
+    def contains_station(self, callsign: str) -> bool:
+        return any(
+            same_station(token, callsign)
+            for token in CALL_TOKEN_RE.findall(self.message.upper())
+        )
+
 
 @dataclass(frozen=True)
 class ParsedCommunicationLog:
     records: tuple[CommunicationRecord, ...]
     warnings: tuple[str, ...]
+    first_timestamp: datetime | None = None
+    last_timestamp: datetime | None = None
 
 
 def _parse_timestamp(value: str) -> datetime | None:
@@ -133,6 +177,12 @@ def _is_malformed_data_row(line: str) -> bool:
 def parse_communication_log(
     data: bytes, callsigns: frozenset[str] | None = None
 ) -> ParsedCommunicationLog:
+    """Parse rows, keeping those that mention one of ``callsigns``.
+
+    A row is kept when one of its call tokens equals a wanted call or shares
+    its base call (suffix differences are kept so they can be reported).
+    The first/last timestamps cover every parsed row, not only kept ones.
+    """
     if len(data) > MAX_COMMUNICATION_LOG_SIZE:
         raise CommunicationLogError(
             "Communication log exceeds the supported size limit."
@@ -148,6 +198,8 @@ def parse_communication_log(
             "Communication log contains invalid UTF-8 bytes; replacement characters were used.",
         )
     records: list[CommunicationRecord] = []
+    first_timestamp: datetime | None = None
+    last_timestamp: datetime | None = None
     for line_number, raw_line in enumerate(io.StringIO(text), start=1):
         raw_line = raw_line.rstrip("\r\n")
         line = raw_line.strip()
@@ -173,7 +225,15 @@ def parse_communication_log(
                 )
             continue
 
-        if callsigns is None or any(parsed.contains_call(call) for call in callsigns):
+        if first_timestamp is None or parsed.timestamp < first_timestamp:
+            first_timestamp = parsed.timestamp
+        if last_timestamp is None or parsed.timestamp > last_timestamp:
+            last_timestamp = parsed.timestamp
+        if callsigns is None or any(
+            parsed.contains_station(call) for call in callsigns
+        ):
             records.append(parsed)
 
-    return ParsedCommunicationLog(tuple(records), tuple(warnings))
+    return ParsedCommunicationLog(
+        tuple(records), tuple(warnings), first_timestamp, last_timestamp
+    )

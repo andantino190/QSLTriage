@@ -4,7 +4,7 @@ eQSL.cc の未確認Inboxを取得し、WSJT-X/JTDXの記録と照合して、�
 
 ## 現在の状態
 
-2026-11-27時点で`fetch`と、ADIFおよび対応するALL.TXT系を検索する`check`を実装しています。`check`は候補JSONを常に作成し、既存ADIFから一意に取り出せる一致レコードがある場合だけ、本文を変更しないADIFも作成します。通信記録は根拠として表示しますが、それだけでQSOを確定せず、通信記録のみ一致する候補は`HOLD`です。常置HTMLレビューと`apply`は未実装で、`apply`は入口だけ用意し、実行すると`Unimplemented`と表示します。
+2026-11-27時点で`fetch`と、ADIFおよび対応するALL.TXT系を検索する`check`を実装しています。`check`は候補JSONを常に作成し、既存ADIFから一意に取り出せる一致レコードがある場合だけ、本文を変更しないADIFも作成します。通信記録は根拠として表示します。ADIFがなく交換にRR73/RRRがある候補は`REGISTER_LOG`（登録を促す）の`HOLD`、痕跡がなければ`REJECT`で、通信記録だけで`ACCEPT`にはしません。常置HTMLレビューと`apply`は未実装で、`apply`は入口だけ用意し、実行すると`Unimplemented`と表示します。
 
 外部サービスへの反映は候補を人が確認した後に限ります。ログファイルは読み取り専用で扱い、eQSLへのQSOアップロードや自動確認は行いません。
 
@@ -53,7 +53,7 @@ CSVの`RST_RCVD`は元ADIFが空なら空のままです。`STATION_CALLSIGN`は
 uv run qsltriage check output/eqsl-inbox-example.adi --config config.yaml --output-dir output
 ```
 
-各実行で`check-<入力名>-<UTC時刻>.json`を新規作成し、設定されたすべての保存先からADIFと対応する通信記録を読みます。ADIFから相手局・UTC時刻・当方局・Mode/Submode・Bandが一意に一致する元レコードを取り出せた場合だけ、同じstemの`.adi`を出力します。ADIF本文は再構成せず保持します。複数一致、情報不足、Band差、SWLは`HOLD`にします。通信記録は相手局コールサイン完全一致とUTC時刻±設定許容差で関連行を検索し、方向・時刻・モード等・行番号・原文をJSON根拠へ記録しますが、通信記録だけではQSO成立・不成立を判断しません。ADIF一致がなくても通信記録の一致行があれば`COMMUNICATION_LOG_MATCH_NOT_CONFIRMED`の`HOLD`とし、どちらにも一致しないこともログ不存在の証明とは扱いません。壊れた行は警告して後続行の解析を続けます。暫定判断と未検証事項は[仕様書](SPEC.md)と[決定ログ](DECISIONS.md)を参照してください。
+各実行で`check-<入力名>-<UTC時刻>.json`を新規作成し、設定されたすべての保存先からADIFと対応する通信記録を読みます。ADIFから相手局・UTC時刻・当方局・Mode/Submode・Bandが一意に一致する元レコードを取り出せた場合だけ、同じstemの`.adi`を出力します。ADIF本文は再構成せず保持します。複数一致、情報不足、SWLは`HOLD`、当方コールサイン違い・Mode/Band差は`REJECT`、相手局suffix違いは`OUTBOX_FIX`の`HOLD`にします。通信記録は当方・相手局のコールサイン（ベースコール一致を含む）とUTC時刻±設定許容差で関連行を検索し、方向・時刻・モード等・行番号・原文をJSON根拠へ記録します。ADIF一致がない場合は、交換にRR73/RRRがあれば登録を促す`HOLD`、痕跡だけなら`HOLD`、その時刻を含む通信記録にも痕跡がなければ`REJECT`です。判定表は[SPEC_RR73_SUFFIX.md](SPEC_RR73_SUFFIX.md)を参照してください。壊れた行は警告して後続行の解析を続けます。暫定判断と未検証事項は[仕様書](SPEC.md)と[決定ログ](DECISIONS.md)を参照してください。
 
 ## 設計資料
 

@@ -17,11 +17,16 @@ from qsltriage.alltxt import (
     CommunicationLogError,
     CommunicationRecord,
     parse_communication_log,
+    same_station,
 )
 
 MAX_ADIF_SIZE = 100 * 1024 * 1024
 MAX_FIELD_LENGTH_DIGITS = 10
 MAX_WARNINGS = 100
+MAX_COMMUNICATION_EVIDENCE = 40
+ADIF_NOT_FOUND = "ADIF_MATCH_NOT_FOUND"
+RR73_WORDS = frozenset({"RR73", "RRR"})
+DEFAULT_ACTIONS = {"ACCEPT": "CONFIRM", "REJECT": "REJECT", "HOLD": "REVIEW_LATER"}
 END_OF_HEADER_RE = re.compile(rb"<EOH\s*>", re.IGNORECASE)
 END_OF_RECORD_RE = re.compile(rb"<EOR\s*>", re.IGNORECASE)
 FIELD_SPEC_RE = re.compile(rb"^([A-Za-z][A-Za-z0-9_]*)\s*:\s*([0-9]+)(?::[^>]*)?$")
@@ -610,10 +615,14 @@ def _evidence(entry: LogEntry) -> dict[str, object]:
     }
 
 
-def _communication_evidence(entry: CommunicationLogEntry) -> dict[str, object]:
+def _communication_evidence(
+    entry: CommunicationLogEntry, *, exchange: bool, rr73: bool
+) -> dict[str, object]:
     record = entry.record
     return {
         "type": "COMMUNICATION_LOG",
+        "exchange": exchange,
+        "rr73": rr73,
         "file": entry.source_name,
         "location": entry.source_location,
         "line_number": record.line_number,
@@ -629,30 +638,54 @@ def _communication_evidence(entry: CommunicationLogEntry) -> dict[str, object]:
     }
 
 
+@dataclass
+class Decision:
+    classification: str
+    reason_code: str
+    reason: str
+    evidence: list[dict[str, object]]
+    matched_entry: LogEntry | None = None
+    proposed_action: str | None = None
+    notes: tuple[str, ...] = ()
+
+
+def _hold(code: str, reason: str, evidence: list[dict[str, object]]) -> Decision:
+    return Decision("HOLD", code, reason, evidence)
+
+
+def _station_matches(entry: LogEntry, call: str) -> bool:
+    return same_station(_normalized(entry.record.fields, "CALL"), call)
+
+
+def _unique_entries(entries: list[LogEntry]) -> list[LogEntry]:
+    """Drop copies of the same ADIF record found in another log location.
+
+    The same record legitimately exists in several wsjtx_log.adi copies.
+    Repeated records inside one file are kept, so they stay ambiguous.
+    """
+    first_location: dict[bytes, str] = {}
+    unique: list[LogEntry] = []
+    for entry in entries:
+        location = first_location.setdefault(entry.record.raw, entry.source_location)
+        if location == entry.source_location:
+            unique.append(entry)
+    return unique
+
+
 def _classify(
     inbox: dict[str, str],
     inbox_time: datetime | None,
     logs: tuple[LogEntry, ...],
     tolerance: timedelta,
     logs_available: bool,
-) -> tuple[str, str, str, list[dict[str, object]], LogEntry | None]:
+) -> Decision:
     evidence: list[dict[str, object]] = []
     if _normalized(inbox, "APP_EQSL_SWL") == "Y":
-        return (
-            "HOLD",
-            "SWL_REVIEW_REQUIRED",
-            "SWL matching is not implemented yet.",
-            evidence,
-            None,
+        return _hold(
+            "SWL_REVIEW_REQUIRED", "SWL matching is not implemented yet.", evidence
         )
     if inbox.get("APP_EQSL_SWL", "").strip().upper() not in {"", "N", "Y"}:
-        return (
-            "HOLD",
-            "UNKNOWN_SWL_FLAG",
-            "The SWL flag is not recognized.",
-            evidence,
-            None,
-        )
+        return _hold("UNKNOWN_SWL_FLAG", "The SWL flag is not recognized.", evidence)
 
     required = ("CALL", "STATION_CALLSIGN", "BAND")
     missing = [name for name in required if not _normalized(inbox, name)]
@@ -663,119 +696,225 @@ def _classify(
             name for name in ("QSO_DATE", "TIME_ON") if not inbox.get(name, "")
         )
         if not missing:
-            return (
-                "HOLD",
-                "INVALID_INBOX_DATETIME",
-                "The Inbox date/time is invalid.",
-                evidence,
-                None,
+            return _hold(
+                "INVALID_INBOX_DATETIME", "The Inbox date/time is invalid.", evidence
             )
     if missing:
-        return (
-            "HOLD",
-            "INBOX_FIELDS_MISSING",
-            "Required Inbox fields are missing.",
-            evidence,
-            None,
+        return _hold(
+            "INBOX_FIELDS_MISSING", "Required Inbox fields are missing.", evidence
         )
 
     if not logs_available:
-        return (
-            "HOLD",
+        return _hold(
             "NO_ADIF_LOGS_AVAILABLE",
             "No usable ADIF log source was available.",
             evidence,
-            None,
         )
 
     call = _normalized(inbox, "CALL")
-    matches = [
-        entry
-        for entry in logs
-        if _normalized(entry.record.fields, "CALL") == call
-        and entry.timestamp is not None
-        and abs(entry.timestamp - inbox_time) <= tolerance
-    ]
+    # Exact calls and calls that differ only by a trailing suffix are
+    # gathered together so that both appear as candidates of one QSO.
+    matches = _unique_entries(
+        [
+            entry
+            for entry in logs
+            if _station_matches(entry, call)
+            and entry.timestamp is not None
+            and abs(entry.timestamp - inbox_time) <= tolerance
+        ]
+    )
     if not matches:
-        return (
-            "HOLD",
-            "ADIF_MATCH_NOT_FOUND_COMMUNICATION_LOG_NOT_FOUND",
-            "No matching ADIF or communication-log record was found; "
-            "this does not prove that no QSO occurred.",
+        return _hold(
+            ADIF_NOT_FOUND,
+            "No matching ADIF record was found.",
             evidence,
-            None,
         )
     if len(matches) > 1:
         evidence.extend(_evidence(entry) for entry in matches[:20])
-        return (
-            "HOLD",
-            "MULTIPLE_LOG_MATCHES",
-            "More than one ADIF record matches.",
-            evidence,
-            None,
+        return _hold(
+            "MULTIPLE_LOG_MATCHES", "More than one ADIF record matches.", evidence
         )
 
     entry = matches[0]
     evidence.append(_evidence(entry))
     local = entry.record.fields
     if not _normalized(local, "STATION_CALLSIGN"):
-        return (
-            "HOLD",
+        return _hold(
             "LOG_STATION_CALLSIGN_MISSING",
             "The matching ADIF record has no station callsign.",
             evidence,
-            None,
         )
-    if not _effective_mode(local):
-        return (
-            "HOLD",
-            "LOG_MODE_MISSING",
-            "The matching ADIF record has no mode.",
-            evidence,
-            None,
-        )
-    differences: list[str] = []
+    # The own callsign is decided first; nothing else matters once it differs.
     if _normalized(inbox, "STATION_CALLSIGN") != _normalized(local, "STATION_CALLSIGN"):
-        differences.append("station_callsign")
-    if _effective_mode(inbox) != _effective_mode(local):
-        differences.append("mode")
-    inbox_band = _normalized(inbox, "BAND")
-    local_band = _normalized(local, "BAND")
-    if not local_band or inbox_band != local_band:
-        differences.append("band")
-
-    if len(differences) > 1:
-        return (
-            "HOLD",
-            "MATCH_FIELDS_CONFLICT",
-            "Multiple matching fields disagree.",
-            evidence,
-            None,
-        )
-    if differences == ["station_callsign"]:
-        return (
+        return Decision(
             "REJECT",
             "MY_CALLSIGN_MISMATCH",
-            "The station callsigns differ.",
+            "The card is addressed to a different own callsign than the one "
+            "used in the QSO.",
             evidence,
-            None,
         )
-    if differences == ["mode"]:
-        return "REJECT", "MODE_MISMATCH", "The recorded modes differ.", evidence, None
-    if differences == ["band"]:
-        return (
-            "HOLD",
+    if not _effective_mode(local):
+        return _hold(
+            "LOG_MODE_MISSING", "The matching ADIF record has no mode.", evidence
+        )
+    if not _normalized(local, "BAND"):
+        return _hold(
+            "LOG_BAND_MISSING", "The matching ADIF record has no band.", evidence
+        )
+    mode_differs = _effective_mode(inbox) != _effective_mode(local)
+    band_differs = _normalized(inbox, "BAND") != _normalized(local, "BAND")
+    if mode_differs and band_differs:
+        return Decision(
+            "REJECT",
+            "MODE_AND_BAND_MISMATCH",
+            "The recorded mode and band differ; a corrected card must be sent.",
+            evidence,
+        )
+    if mode_differs:
+        return Decision(
+            "REJECT", "MODE_MISMATCH", "The recorded modes differ.", evidence
+        )
+    if band_differs:
+        return Decision(
+            "REJECT",
             "BAND_MISMATCH",
-            "The band differs or is missing.",
+            "The recorded bands differ; a corrected card must be sent.",
             evidence,
-            None,
         )
-    return (
+    if _normalized(local, "CALL") != call:
+        return Decision(
+            "HOLD",
+            "OUTBOX_FIX",
+            "The other station's callsign differs only by a suffix. Check how "
+            "the station actually signed and fix the Outbox record if needed.",
+            evidence,
+            proposed_action="FIX_OUTBOX",
+            notes=("PARTNER_SUFFIX_DIFFERS",),
+        )
+    return Decision(
         "ACCEPT",
         "ADIF_MATCH",
         "A unique ADIF record matches the Inbox item.",
         evidence,
         entry,
+    )
+
+
+def _exchange_pair(
+    record: CommunicationRecord, my_call: str, call: str
+) -> tuple[str, str, str | None] | None:
+    """Return (my token, partner token, third word) for my exchange rows."""
+    tokens = record.message_tokens()
+    if len(tokens) < 2:
+        return None
+    first, second = tokens[0], tokens[1]
+    third = tokens[2] if len(tokens) > 2 else None
+    if same_station(first, my_call) and same_station(second, call):
+        return first, second, third
+    if same_station(first, call) and same_station(second, my_call):
+        return second, first, third
+    return None
+
+
+def _classify_communication(
+    inbox: dict[str, str],
+    inbox_time: datetime | None,
+    decision: Decision,
+    communication_logs: tuple[CommunicationLogEntry, ...],
+    coverage: tuple[tuple[datetime, datetime], ...],
+    tolerance: timedelta,
+) -> Decision:
+    """Add communication-log evidence and decide ADIF-less items.
+
+    ALL.TXT rows are taken from the exchange between the own station and the
+    other station (base calls on both sides, so suffix differences are seen).
+    RR73 (or RRR) inside that exchange, in either direction, confirms the QSO.
+    """
+    if inbox_time is None:
+        return decision
+    call = _normalized(inbox, "CALL")
+    my_call = _normalized(inbox, "STATION_CALLSIGN")
+    if not call or not my_call:
+        return decision
+    rows: list[tuple[CommunicationLogEntry, tuple[str, str, str | None] | None]] = []
+    for entry in communication_logs:
+        record = entry.record
+        if abs(record.timestamp - inbox_time) > tolerance:
+            continue
+        pair = _exchange_pair(record, my_call, call)
+        if pair is not None or record.contains_station(call):
+            rows.append((entry, pair))
+    rows.sort(key=lambda item: item[0].record.timestamp)
+    rr73_pairs = [
+        pair for _, pair in rows if pair is not None and pair[2] in RR73_WORDS
+    ]
+    exchange_rows = [item for item in rows if item[1] is not None]
+    other_rows = [item for item in rows if item[1] is None]
+    for entry, pair in (exchange_rows + other_rows)[:MAX_COMMUNICATION_EVIDENCE]:
+        decision.evidence.append(
+            _communication_evidence(
+                entry,
+                exchange=pair is not None,
+                rr73=pair is not None and pair[2] in RR73_WORDS,
+            )
+        )
+
+    if decision.reason_code == "NO_ADIF_LOGS_AVAILABLE" and rows:
+        return _hold(
+            "COMMUNICATION_LOG_MATCH_NOT_CONFIRMED",
+            "Communication-log rows match the Inbox call and time, but no ADIF "
+            "log was available to rule out an existing record.",
+            decision.evidence,
+        )
+    if decision.reason_code != ADIF_NOT_FOUND:
+        return decision
+
+    if rr73_pairs:
+        my_tokens = {pair[0] for pair in rr73_pairs}
+        partner_tokens = {pair[1] for pair in rr73_pairs}
+        if my_call not in my_tokens:
+            return Decision(
+                "REJECT",
+                "MY_CALLSIGN_MISMATCH",
+                "RR73 was exchanged, but under a different own callsign than "
+                "the card is addressed to.",
+                decision.evidence,
+            )
+        notes: tuple[str, ...] = ()
+        reason = (
+            "No ADIF record exists, but the communication log shows RR73 in "
+            "the exchange; create and register the ADIF record."
+        )
+        if call not in partner_tokens:
+            notes = ("PARTNER_SUFFIX_DIFFERS",)
+            reason += " The other station's suffix differs from the card."
+        return Decision(
+            "HOLD",
+            "COMMUNICATION_LOG_RR73_CONFIRMED",
+            reason,
+            decision.evidence,
+            proposed_action="REGISTER_LOG",
+            notes=notes,
+        )
+    if rows:
+        return _hold(
+            "COMMUNICATION_LOG_RR73_NOT_FOUND",
+            "The communication log has traces of the station, but no RR73 in "
+            "the exchange with the own station.",
+            decision.evidence,
+        )
+    if any(first <= inbox_time <= last for first, last in coverage):
+        return Decision(
+            "REJECT",
+            "NO_LOG_RECORD",
+            "Neither the ADIF logs nor the communication logs covering this "
+            "time have a record of the QSO.",
+            decision.evidence,
+        )
+    return _hold(
+        "COMMUNICATION_LOG_NOT_COVERED",
+        "No ADIF record was found and no communication log covers this time.",
+        decision.evidence,
     )
 
 
@@ -844,6 +983,7 @@ def run_check(inbox_path: Path, config_path: Path, output_dir: Path) -> CheckRes
     warnings = list(inbox_document.warnings)
     log_entries: list[LogEntry] = []
     communication_entries: list[CommunicationLogEntry] = []
+    communication_coverage: list[tuple[datetime, datetime]] = []
     usable_source_count = 0
     wanted_calls = frozenset(
         _normalized(
@@ -900,6 +1040,16 @@ def run_check(inbox_path: Path, config_path: Path, output_dir: Path) -> CheckRes
                 ) from None
             for warning in parsed_communication.warnings:
                 _add_warning(warnings, f"{file_location}: {warning}")
+            if (
+                parsed_communication.first_timestamp is not None
+                and parsed_communication.last_timestamp is not None
+            ):
+                communication_coverage.append(
+                    (
+                        parsed_communication.first_timestamp,
+                        parsed_communication.last_timestamp,
+                    )
+                )
             communication_entries.extend(
                 CommunicationLogEntry(source_name, file_location, record)
                 for record in parsed_communication.records
@@ -908,72 +1058,32 @@ def run_check(inbox_path: Path, config_path: Path, output_dir: Path) -> CheckRes
     communication_logs = tuple(communication_entries)
     tolerance = timedelta(minutes=tolerance_minutes)
 
+    coverage = tuple(communication_coverage)
+
     candidates: list[dict[str, object]] = []
     adif_records: list[bytes] = []
-    evaluated: list[
-        tuple[
-            AdifRecord,
-            dict[str, str],
-            str,
-            str,
-            str,
-            list[dict[str, object]],
-            LogEntry | None,
-        ]
-    ] = []
+    evaluated: list[tuple[AdifRecord, dict[str, str], Decision]] = []
     matched_counts: Counter[tuple[str, int]] = Counter()
     for inbox_record in inbox_document.records:
         inbox = _inbox_fields(inbox_record, inbox_document.header_station_callsign)
         inbox_time = _parse_timestamp(inbox)
-        classification, reason_code, reason, evidence, matched_entry = _classify(
+        decision = _classify(
             inbox, inbox_time, logs, tolerance, usable_source_count > 0
         )
-        communication_matches = [
-            entry
-            for entry in communication_logs
-            if inbox_time is not None
-            and entry.record.contains_call(_normalized(inbox, "CALL"))
-            and abs(entry.record.timestamp - inbox_time) <= tolerance
-        ]
-        if communication_matches:
-            evidence.extend(
-                _communication_evidence(entry) for entry in communication_matches[:20]
-            )
-            if reason_code in {
-                "NO_ADIF_LOGS_AVAILABLE",
-                "ADIF_MATCH_NOT_FOUND_COMMUNICATION_LOG_NOT_FOUND",
-            }:
-                classification = "HOLD"
-                reason_code = "COMMUNICATION_LOG_MATCH_NOT_CONFIRMED"
-                reason = (
-                    "Communication-log rows match the Inbox call and time, "
-                    "but do not by themselves confirm a QSO."
-                )
-        evaluated.append(
-            (
-                inbox_record,
-                inbox,
-                classification,
-                reason_code,
-                reason,
-                evidence,
-                matched_entry,
-            )
+        decision = _classify_communication(
+            inbox, inbox_time, decision, communication_logs, coverage, tolerance
         )
-        if matched_entry is not None:
+        evaluated.append((inbox_record, inbox, decision))
+        if decision.matched_entry is not None:
             matched_counts[
-                (matched_entry.source_location, matched_entry.record.number)
+                (
+                    decision.matched_entry.source_location,
+                    decision.matched_entry.record.number,
+                )
             ] += 1
 
-    for (
-        inbox_record,
-        inbox,
-        classification,
-        reason_code,
-        reason,
-        evidence,
-        matched_entry,
-    ) in evaluated:
+    for inbox_record, inbox, decision in evaluated:
+        matched_entry = decision.matched_entry
         if (
             matched_entry is not None
             and matched_counts[
@@ -981,22 +1091,22 @@ def run_check(inbox_path: Path, config_path: Path, output_dir: Path) -> CheckRes
             ]
             > 1
         ):
-            classification = "HOLD"
-            reason_code = "LOG_RECORD_REUSED"
-            reason = "Multiple Inbox items map to the same ADIF record."
+            decision = _hold(
+                "LOG_RECORD_REUSED",
+                "Multiple Inbox items map to the same ADIF record.",
+                decision.evidence,
+            )
             matched_entry = None
         candidate = {
             "id": _candidate_id(inbox_path.name, inbox_record),
             "inbox": inbox,
-            "classification": classification,
-            "proposed_action": {
-                "ACCEPT": "CONFIRM",
-                "REJECT": "REJECT",
-                "HOLD": "REVIEW_LATER",
-            }[classification],
-            "reason_code": reason_code,
-            "reason": reason,
-            "evidence": evidence,
+            "classification": decision.classification,
+            "proposed_action": decision.proposed_action
+            or DEFAULT_ACTIONS[decision.classification],
+            "reason_code": decision.reason_code,
+            "reason": decision.reason,
+            "notes": list(decision.notes),
+            "evidence": decision.evidence,
             "review": {"status": "UNREVIEWED", "approved": False, "memo": ""},
         }
         candidates.append(candidate)
@@ -1018,8 +1128,9 @@ def run_check(inbox_path: Path, config_path: Path, output_dir: Path) -> CheckRes
         "generated_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "input_file": inbox_path.name,
         "analysis_scope": (
-            "ADIF_AND_SUPPORTED_COMMUNICATION_LOGS; communication evidence "
-            "does not independently confirm a QSO"
+            "ADIF_AND_SUPPORTED_COMMUNICATION_LOGS; RR73/RRR in the exchange "
+            "suggests registering a missing ADIF record but never confirms "
+            "on its own"
         ),
         "warnings": list(dict.fromkeys(warnings)),
         "candidates": candidates,
