@@ -718,9 +718,9 @@ def _classify(
         [
             entry
             for entry in logs
-            if _station_matches(entry, call)
-            and entry.timestamp is not None
+            if entry.timestamp is not None
             and abs(entry.timestamp - inbox_time) <= tolerance
+            and _station_matches(entry, call)
         ]
     )
     if not matches:
@@ -896,19 +896,35 @@ def _classify_communication(
             proposed_action="REGISTER_LOG",
             notes=notes,
         )
-    if rows:
-        return _hold(
-            "COMMUNICATION_LOG_RR73_NOT_FOUND",
-            "The communication log has traces of the station, but no RR73 in "
-            "the exchange with the own station.",
+    replied = any(
+        same_station(entry.record.message_tokens()[0], my_call)
+        for entry, _ in exchange_rows
+    )
+    if exchange_rows and not replied:
+        # Only the own station called; the other station never answered.
+        return Decision(
+            "REJECT",
+            "COMMUNICATION_LOG_NO_REPLY",
+            "The own station called the other station, but no reply addressed "
+            "to the own station was recorded.",
             decision.evidence,
         )
-    if any(first <= inbox_time <= last for first, last in coverage):
+    if exchange_rows:
+        # A partial exchange: whether reports were exchanged is for a human.
+        return _hold(
+            "COMMUNICATION_LOG_RR73_NOT_FOUND",
+            "The communication log has an exchange with the own station, but "
+            "no RR73/RRR in it; check whether reports were exchanged.",
+            decision.evidence,
+        )
+    # Rows of the station with third parties (or its CQ) show that the log was
+    # running, but without a single row of the own exchange there is no QSO.
+    if other_rows or any(first <= inbox_time <= last for first, last in coverage):
         return Decision(
             "REJECT",
             "NO_LOG_RECORD",
             "Neither the ADIF logs nor the communication logs covering this "
-            "time have a record of the QSO.",
+            "time have an exchange with the own station.",
             decision.evidence,
         )
     return _hold(

@@ -79,8 +79,9 @@ eQSL.ccの未確認Inboxを取得し、WSJT-X/JTDXのADIFログや通信記録�
 | 3 | すべて一致 | ACCEPT候補 | `ADIF_MATCH` / `CONFIRM`。一意一致の元ADIF本文を保持。自動Confirmはしない |
 | 4 | ADIFに一致がなく、通信記録の当方・相手局の交換にRR73/RRRがある | HOLD候補 | `COMMUNICATION_LOG_RR73_CONFIRMED` / `REGISTER_LOG`。ADIF登録を促す |
 | 4 | 同上だがRR73/RRRが別の当方コールサインで交わされている | REJECT候補 | `MY_CALLSIGN_MISMATCH` / `REJECT` |
-| 4 | ADIFに一致がなく、通信記録に相手局の痕跡はあるが交換にRR73/RRRがない | HOLD候補 | `COMMUNICATION_LOG_RR73_NOT_FOUND` / `REVIEW_LATER` |
-| 4 | ADIFにも、その時刻を含む通信記録にも痕跡がない | REJECT候補 | `NO_LOG_RECORD` / `REJECT`。通信記録が検出の最終手段のため |
+| 4 | ADIFに一致がなく、当方が呼んだ行だけで相手局から当方宛ての行が1行もない | REJECT候補 | `COMMUNICATION_LOG_NO_REPLY` / `REJECT`。レポート交換が始まっていない |
+| 4 | ADIFに一致がなく、相手局から当方宛ての行を含む交換はあるがRR73/RRRがない | HOLD候補 | `COMMUNICATION_LOG_RR73_NOT_FOUND` / `REVIEW_LATER`。レポート交換の確認は人が行う |
+| 4 | ADIFに一致がなく、通信記録に当方との交換の行が1行もない（相手局のCQや第三局との交換だけ、または痕跡なし） | REJECT候補 | `NO_LOG_RECORD` / `REJECT`。通信記録が検出の最終手段のため |
 | 4 | ADIFに一致がなく、その時刻を含む通信記録がない | HOLD候補 | `COMMUNICATION_LOG_NOT_COVERED` / `REVIEW_LATER` |
 
 複数のログ候補（完全一致とsuffix違いを束ねたもの）が同じ許容時間内にある場合、ローカルのModeやBandが欠けている場合、または複数Inbox項目が同じADIFレコードを指す場合は自動確定せずHOLDとする。ADIFログ自体が使えない場合も、通信記録の内容によらずHOLDとする。候補JSONの`notes`には、相手局suffix違いを示す`PARTNER_SUFFIX_DIFFERS`などの補足を入れる。

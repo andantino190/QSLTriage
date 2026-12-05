@@ -53,7 +53,7 @@ CSVの`RST_RCVD`は元ADIFが空なら空のままです。`STATION_CALLSIGN`は
 uv run qsltriage check output/eqsl-inbox-example.adi --config config.yaml --output-dir output
 ```
 
-各実行で`check-<入力名>-<UTC時刻>.json`を新規作成し、設定されたすべての保存先からADIFと対応する通信記録を読みます。ADIFから相手局・UTC時刻・当方局・Mode/Submode・Bandが一意に一致する元レコードを取り出せた場合だけ、同じstemの`.adi`を出力します。ADIF本文は再構成せず保持します。複数一致、情報不足、SWLは`HOLD`、当方コールサイン違い・Mode/Band差は`REJECT`、相手局suffix違いは`OUTBOX_FIX`の`HOLD`にします。通信記録は当方・相手局のコールサイン（ベースコール一致を含む）とUTC時刻±設定許容差で関連行を検索し、方向・時刻・モード等・行番号・原文をJSON根拠へ記録します。ADIF一致がない場合は、交換にRR73/RRRがあれば登録を促す`HOLD`、痕跡だけなら`HOLD`、その時刻を含む通信記録にも痕跡がなければ`REJECT`です。判定表は[SPEC_RR73_SUFFIX.md](SPEC_RR73_SUFFIX.md)を参照してください。壊れた行は警告して後続行の解析を続けます。暫定判断と未検証事項は[仕様書](SPEC.md)と[決定ログ](DECISIONS.md)を参照してください。
+各実行で`check-<入力名>-<UTC時刻>.json`を新規作成し、設定されたすべての保存先からADIFと対応する通信記録を読みます。ADIFから相手局・UTC時刻・当方局・Mode/Submode・Bandが一意に一致する元レコードを取り出せた場合だけ、同じstemの`.adi`を出力します。ADIF本文は再構成せず保持します。複数一致、情報不足、SWLは`HOLD`、当方コールサイン違い・Mode/Band差は`REJECT`、相手局suffix違いは`OUTBOX_FIX`の`HOLD`にします。通信記録は当方・相手局のコールサイン（ベースコール一致を含む）とUTC時刻±設定許容差で関連行を検索し、方向・時刻・モード等・行番号・原文をJSON根拠へ記録します。ADIF一致がない場合は、交換にRR73/RRRがあれば登録を促す`HOLD`、当方が呼んだだけで応答がなければ`REJECT`、応答を含む交換が途中までなら`HOLD`、当方との交換の行が1行もなければ`REJECT`（その時刻を含む通信記録がなければ`HOLD`）です。判定表は[SPEC_RR73_SUFFIX.md](SPEC_RR73_SUFFIX.md)を参照してください。壊れた行は警告して後続行の解析を続けます。暫定判断と未検証事項は[仕様書](SPEC.md)と[決定ログ](DECISIONS.md)を参照してください。
 
 ## 設計資料
 

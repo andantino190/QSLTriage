@@ -2,6 +2,7 @@ import io
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import lru_cache
 
 MAX_COMMUNICATION_LOG_SIZE = 100 * 1024 * 1024
 MAX_COMMUNICATION_WARNINGS = 100
@@ -29,6 +30,7 @@ SUFFIX_SEGMENTS = frozenset({"P", "QRP", "M", "MM", "AM"})
 AREA_SUFFIX_RE = re.compile(r"\d")
 
 
+@lru_cache(maxsize=65536)
 def base_call(callsign: str) -> str | None:
     """Return the callsign without trailing suffixes such as /P, /QRP or /1.
 
@@ -174,6 +176,17 @@ def _is_malformed_data_row(line: str) -> bool:
     )
 
 
+def _mentions_any(
+    record: CommunicationRecord,
+    wanted_calls: frozenset[str],
+    wanted_bases: frozenset[str],
+) -> bool:
+    for token in CALL_TOKEN_RE.findall(record.message.upper()):
+        if token in wanted_calls or base_call(token) in wanted_bases:
+            return True
+    return False
+
+
 def parse_communication_log(
     data: bytes, callsigns: frozenset[str] | None = None
 ) -> ParsedCommunicationLog:
@@ -197,6 +210,10 @@ def parse_communication_log(
             warnings,
             "Communication log contains invalid UTF-8 bytes; replacement characters were used.",
         )
+    wanted_calls = frozenset(call.strip().upper() for call in callsigns or ())
+    wanted_bases = frozenset(
+        base for base in (base_call(call) for call in wanted_calls) if base
+    )
     records: list[CommunicationRecord] = []
     first_timestamp: datetime | None = None
     last_timestamp: datetime | None = None
@@ -229,9 +246,7 @@ def parse_communication_log(
             first_timestamp = parsed.timestamp
         if last_timestamp is None or parsed.timestamp > last_timestamp:
             last_timestamp = parsed.timestamp
-        if callsigns is None or any(
-            parsed.contains_station(call) for call in callsigns
-        ):
+        if callsigns is None or _mentions_any(parsed, wanted_calls, wanted_bases):
             records.append(parsed)
 
     return ParsedCommunicationLog(

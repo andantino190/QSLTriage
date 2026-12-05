@@ -260,18 +260,31 @@ def test_rr73_under_other_own_callsign_is_rejected(tmp_path: Path) -> None:
     assert candidate["reason_code"] == "MY_CALLSIGN_MISMATCH"
 
 
+def test_only_third_party_traces_are_rejected(tmp_path: Path) -> None:
+    # The station's CQ and third-party RR73 only; no row of the own exchange.
+    candidate, _ = run(
+        tmp_path,
+        (matching_record(),),
+        alltxt="261125_123300 14.080 Rx FT4 0 0.3 1439 CQ JA2THEM\n"
+        "261125_123330 14.080 Rx FT4 0 0.0 1481 JA2THEM JA3ELSE R-04\n"
+        "261125_123400 14.080 Rx FT4 0 0.0 1481 JA3ELSE JA2THEM RR73\n",
+    )
+
+    assert candidate["classification"] == "REJECT"
+    assert candidate["reason_code"] == "NO_LOG_RECORD"
+    rows = [e for e in candidate["evidence"] if e["type"] == "COMMUNICATION_LOG"]
+    assert len(rows) == 3
+    assert not any(row["exchange"] for row in rows)
+
+
 @pytest.mark.parametrize(
     "alltxt",
     [
-        # Only third-party exchanges contain RR73; own side only has the CQ.
-        "261125_123300 14.080 Rx FT4 0 0.3 1439 CQ JA2THEM\n"
-        "261125_123330 14.080 Rx FT4 0 0.0 1481 JA2THEM JA3ELSE R-04\n"
-        "261125_123400 14.080 Rx FT4 0 0.0 1481 JA3ELSE JA2THEM RR73\n",
         # Exchange stopped before RR73.
         "261125_123300 14.080 Rx FT4 -18 0.2 1785 JA1OWN JA2THEM 529 0001\n"
         "261125_123330 14.080 Tx FT4 0 0.0 2850 JA2THEM JA1OWN -18\n",
-        # Only own calls to the station.
-        "261125_123330 14.080 Tx FT4 0 0.0 2850 JA2THEM JA1OWN PM95\n",
+        # The station called the own station once.
+        "261125_123330 14.080 Rx FT4 -5 0.0 2850 JA1OWN JA2THEM PM95\n",
     ],
 )
 def test_traces_without_rr73_are_held(tmp_path: Path, alltxt: str) -> None:
@@ -327,3 +340,19 @@ def test_adif_match_is_not_overridden_by_rr73(tmp_path: Path) -> None:
 
     assert candidate["reason_code"] == "BAND_MISMATCH"
     assert any(e["type"] == "COMMUNICATION_LOG" for e in candidate["evidence"])
+
+
+def test_own_calls_without_any_reply_are_rejected(tmp_path: Path) -> None:
+    candidate, _ = run(
+        tmp_path,
+        (matching_record(),),
+        alltxt="261125_123300 14.080 Tx FT4 0 0.0 2850 JA2THEM JA1OWN PM95\n"
+        "20261125_123330.045(0)  Transmitting 14.080 MHz + 2601Hz  FT4:  "
+        "JA2THEM JA1OWN PM95\n"
+        "261125_123400 14.080 Rx FT4 0 0.0 1481 JA2THEM JA3ELSE R-04\n",
+    )
+
+    assert candidate["classification"] == "REJECT"
+    assert candidate["reason_code"] == "COMMUNICATION_LOG_NO_REPLY"
+    rows = [e for e in candidate["evidence"] if e["type"] == "COMMUNICATION_LOG"]
+    assert [row["exchange"] for row in rows] == [True, True, False]

@@ -121,10 +121,10 @@ def test_check_searches_local_and_multiple_remote_sources(
     (local_source / "wsjtx_log.adi").write_bytes(document(local_record))
 
     remote_records = {
-        ("m1p.local", "/remote/WSJT-X/wsjtx_log.adi"): matching_record(
+        ("mac-logs", "/remote/WSJT-X/wsjtx_log.adi"): matching_record(
             CALL="JA2FIRST", TIME_ON="124000"
         ),
-        ("w541u.local", "/remote/JTDX with spaces/wsjtx_log.adi"): matching_record(
+        ("linux-logs", "/remote/JTDX with spaces/wsjtx_log.adi"): matching_record(
             CALL="JA2SECOND", TIME_ON="125000"
         ),
     }
@@ -147,8 +147,8 @@ def test_check_searches_local_and_multiple_remote_sources(
         "tolerance_minutes: 10\n"
         "log_sources:\n"
         f'  - path: "{local_source}"\n'
-        '  - host: m1p.local\n    path: "/remote/WSJT-X"\n'
-        '  - host: w541u.local\n    path: "/remote/JTDX with spaces"\n',
+        '  - host: mac-logs\n    path: "/remote/WSJT-X"\n'
+        '  - host: linux-logs\n    path: "/remote/JTDX with spaces"\n',
         encoding="utf-8",
     )
 
@@ -161,15 +161,15 @@ def test_check_searches_local_and_multiple_remote_sources(
         "ACCEPT",
     ]
     assert remote_directories == [
-        ("m1p.local", "/remote/WSJT-X"),
-        ("w541u.local", "/remote/JTDX with spaces"),
+        ("mac-logs", "/remote/WSJT-X"),
+        ("linux-logs", "/remote/JTDX with spaces"),
     ]
     assert result.adif_path is not None
     exported = result.adif_path.read_bytes()
     assert local_record in exported
-    assert remote_records[("m1p.local", "/remote/WSJT-X/wsjtx_log.adi")] in exported
+    assert remote_records[("mac-logs", "/remote/WSJT-X/wsjtx_log.adi")] in exported
     assert (
-        remote_records[("w541u.local", "/remote/JTDX with spaces/wsjtx_log.adi")]
+        remote_records[("linux-logs", "/remote/JTDX with spaces/wsjtx_log.adi")]
         in exported
     )
 
@@ -241,7 +241,7 @@ def test_check_searches_alltxt_filenames_locally_and_remotely(
         "log_sources:\n"
         f'  - path: "{local_source}"\n'
         f'  - path: "{symlink_source}"\n'
-        '  - host: m1p.local\n    path: "/remote/JTDX"\n',
+        '  - host: mac-logs\n    path: "/remote/JTDX"\n',
         encoding="utf-8",
     )
 
@@ -253,8 +253,9 @@ def test_check_searches_alltxt_filenames_locally_and_remotely(
     communication_evidence = [
         item for item in candidate["evidence"] if item["type"] == "COMMUNICATION_LOG"
     ]
-    assert candidate["classification"] == "HOLD"
-    assert candidate["reason_code"] == "COMMUNICATION_LOG_RR73_NOT_FOUND"
+    # Only the station's CQ and RR73 to someone else: no own exchange.
+    assert candidate["classification"] == "REJECT"
+    assert candidate["reason_code"] == "NO_LOG_RECORD"
     assert {item["file"] for item in communication_evidence} == {
         "ALL.TXT",
         "202601_ALL.TXT",
@@ -263,7 +264,7 @@ def test_check_searches_alltxt_filenames_locally_and_remotely(
     assert len(communication_evidence) == 4
     assert all(item["line_number"] == 1 for item in communication_evidence)
     assert any("symbolic link" in warning for warning in result.warnings)
-    assert [call[0] for call in remote_calls] == ["m1p.local", "m1p.local"]
+    assert [call[0] for call in remote_calls] == ["mac-logs", "mac-logs"]
 
 
 def test_config_example_lists_local_and_all_specified_remote_sources() -> None:
@@ -274,14 +275,23 @@ def test_config_example_lists_local_and_all_specified_remote_sources() -> None:
     assert tolerance == 10
     assert [(source.host, source.path) for source in sources] == [
         (None, "~/Library/Application Support/JTDX"),
-        ("m1p.local", "/Users/shitoh/Library/Application Support/WSJT-X"),
-        ("m1p.local", "/Users/shitoh/Library/Application Support/WS"),
-        ("m1p.local", "/Users/shitoh/Library/Application Support/JTDX"),
-        ("m1p.local", "/Users/shitoh/Library/Application Support/JTDX - akigase"),
-        ("m1p.local", "/Users/shitoh/Library/Application Support/JTDX - kabasaka"),
-        ("m1p.local", "/Users/shitoh/Library/Application Support/JTDX - kawagoe"),
-        ("w541u.local", "/home/shitoh/.local/share/JTDX"),
-        ("w541u.local", "/home/shitoh/.local/share/WSJT-X"),
+        ("mac-logs", "/Users/your-mac-user/Library/Application Support/WSJT-X"),
+        ("mac-logs", "/Users/your-mac-user/Library/Application Support/WS"),
+        ("mac-logs", "/Users/your-mac-user/Library/Application Support/JTDX"),
+        (
+            "mac-logs",
+            "/Users/your-mac-user/Library/Application Support/JTDX - profile-a",
+        ),
+        (
+            "mac-logs",
+            "/Users/your-mac-user/Library/Application Support/JTDX - profile-b",
+        ),
+        (
+            "mac-logs",
+            "/Users/your-mac-user/Library/Application Support/JTDX - profile-c",
+        ),
+        ("linux-logs", "/home/your-linux-user/.local/share/JTDX"),
+        ("linux-logs", "/home/your-linux-user/.local/share/WSJT-X"),
     ]
 
 
@@ -329,7 +339,7 @@ def test_remote_communication_read_failure_does_not_write_output(
     )
     config = tmp_path / "config.yaml"
     config.write_text(
-        'log_sources:\n  - host: m1p.local\n    path: "/remote/logs"\n',
+        'log_sources:\n  - host: mac-logs\n    path: "/remote/logs"\n',
         encoding="utf-8",
     )
     output_dir = tmp_path / "output"
@@ -348,7 +358,7 @@ def test_remote_communication_read_failure_does_not_write_output(
 
     monkeypatch.setattr(check_module, "_remote_command", fail_remote_read)
 
-    with pytest.raises(CheckError, match="m1p.local:/remote/logs") as error:
+    with pytest.raises(CheckError, match="mac-logs:/remote/logs") as error:
         run_check(inbox, config, output_dir)
 
     assert "private detail" not in str(error.value)
@@ -369,7 +379,7 @@ def test_later_source_failure_does_not_write_partial_results(
     config.write_text(
         "log_sources:\n"
         f'  - path: "{local_source}"\n'
-        '  - host: m1p.local\n    path: "/offline"\n',
+        '  - host: mac-logs\n    path: "/offline"\n',
         encoding="utf-8",
     )
     output_dir = tmp_path / "output"
@@ -379,7 +389,7 @@ def test_later_source_failure_does_not_write_partial_results(
 
     monkeypatch.setattr(check_module, "_remote_command", fail_remote_command)
 
-    with pytest.raises(CheckError, match="m1p.local:/offline") as error:
+    with pytest.raises(CheckError, match="mac-logs:/offline") as error:
         run_check(inbox, config, output_dir)
 
     assert "private detail" not in str(error.value)
@@ -504,7 +514,7 @@ def test_remote_ssh_failure_does_not_expose_details(
     monkeypatch.setattr(check_module.subprocess, "run", fake_run)
 
     with pytest.raises(CheckError, match="remote ADIF source over SSH") as error:
-        check_module._read_remote_file("m1p.local", "/path/with space/wsjtx_log.adi")
+        check_module._read_remote_file("mac-logs", "/path/with space/wsjtx_log.adi")
 
     assert "private remote detail" not in str(error.value)
     assert "'/path/with space/wsjtx_log.adi'" in captured["arguments"][-1]
