@@ -3,8 +3,10 @@ name = "qsltriage"
 version = "0.1.0"
 description = "Unconfirmed QSLs triage and review tool"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
-    { name = "Nobuhiro Shito", email = "andantino190@gmail.com" }
+    { name = "andantino190", email = "andantino190@gmail.com" }
 ]
 requires-python = ">=3.15"
 dependencies = [

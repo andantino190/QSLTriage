@@ -1,5 +1,7 @@
 # ALL.TXT / receive-log format comparison
 
+> 出典: WSJT-X、WSJT-X Improved、JTDX、JTDX Contest（いずれもGPL）のソースコードを読んで、書式や手順を文章でまとめたもの。ソースコードそのものは含まない。
+>
 > 位置づけ: 外部ソフトのソースコードを読んで調べた書式の参考資料（2026-11時点）。ここに出てくるソースツリーは本リポジトリには含まれない。`check`が実際に解析する形式は[SPEC.md](../../SPEC.md)を正とする。
 
 Comparison target: the source trees in this workspace:
@@ -242,7 +244,7 @@ JTDX Contest additionally writes decoder-deleted lines to:
 Example source-defined line:
 
 ```text
-20261012_135945 -21  0.3 1503 ~ CQ CU3EM HM68  grid/1  14.074 MHz
+20261012_135945 -21  0.3 1503 ~ CQ AB1CDE HM68  grid/1  14.074 MHz
 ```
 
 This file contains a header and fields for:

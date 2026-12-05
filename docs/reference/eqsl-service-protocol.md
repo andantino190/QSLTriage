@@ -1,5 +1,7 @@
 # eQSL.cc Service Protocol
 
+> 出典: QLog（GPL）のソースコードを読んで、書式や手順を文章でまとめたもの。ソースコードそのものは含まない。
+>
 > 位置づけ: QLogのソースコードを読んでeQSL.ccとの通信を調べた参考資料。`fetch`の現在の仕様と将来の`apply`の方針は[SPEC.md](../../SPEC.md)を正とする。
 
 ## Scope
