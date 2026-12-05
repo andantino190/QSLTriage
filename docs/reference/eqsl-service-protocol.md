@@ -1,5 +1,7 @@
 # eQSL.cc Service Protocol
 
+> 位置づけ: QLogのソースコードを読んでeQSL.ccとの通信を調べた参考資料。`fetch`の現在の仕様と将来の`apply`の方針は[SPEC.md](../../SPEC.md)を正とする。
+
 ## Scope
 
 QLog communicates with eQSL.cc in `service/eqsl/Eqsl.cpp` and

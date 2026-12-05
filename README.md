@@ -61,4 +61,5 @@ uv run qsltriage check output/eqsl-inbox-example.adi --config config.yaml --outp
 - [SPEC.md](SPEC.md): 要件、処理フロー、データの扱い、未決事項
 - [DECISIONS.md](DECISIONS.md): 技術選定と代替案
 - [HANDOFF.md](HANDOFF.md): 次の作業担当者向けの引き継ぎ
-- [kickoff資料](kickoff/): これまでの検討経緯と元資料
+- [参考資料](docs/reference/): eQSL.ccの通信とALL.TXT系書式の調査メモ
+- 初期の依頼メモと設計書: 削除済み。`git show archive/kickoff-20261205:kickoff/<ファイル名>`で過去の版を参照できる

@@ -24,3 +24,5 @@ wheels/
 /state/
 /browser-profile/
 /ref/
+# Owner's hand-labelled verification set (real QSO excerpts); never commit
+/local/

@@ -1,5 +1,7 @@
 # ALL.TXT / receive-log format comparison
 
+> 位置づけ: 外部ソフトのソースコードを読んで調べた書式の参考資料（2026-11時点）。ここに出てくるソースツリーは本リポジトリには含まれない。`check`が実際に解析する形式は[SPEC.md](../../SPEC.md)を正とする。
+
 Comparison target: the source trees in this workspace:
 
 | Software | Source location |

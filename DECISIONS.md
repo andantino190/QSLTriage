@@ -105,6 +105,13 @@
 - **制限:** `ALL.TXT`、`YYYYMM_ALL.TXT`、`YYYY-MM-ALL.TXT`の探索・解析はまだ実装していない。9パス設定は現行checkでADIFを全件読むためのものとし、通信記録が検索済みとは扱わない。ローカル＋複数リモートを一度に照合するテストはSSHコマンドをモックして確認し、実ホスト接続確認は未実施。
 - **設定の管理:** `config.yaml`はホスト固有の実行設定としてGit管理対象外、`config.yaml.example`はパス・SSH aliasの調整用見本として管理する。秘密情報は含めない。
 
+## 2026-12-05 — 初期設計資料の整理
+
+- **決定:** `kickoff/`と`agent_notes/`を廃止する。外部仕様の調査資料（`eqsl-service-protocol.md`、`ALL_TXT_COMPARISON.md`）は`docs/reference/`へ移す。完了済みの依頼メモ（`todo-20261116.md`、`todo-20261125.md`、`todo-20261127.md`）、fetchの引き継ぎ下書き、Agent向け補足メモ、初期設計書`eqsl-inbox-review-tool-design.md`、check出力のレビューメモは削除する。
+- **理由:** 完了済みの依頼や古い判定方針（実装コードなし、通信記録だけでは判定しない、など）が現行の仕様と並んでいると、作業者が古い指示に従う恐れがあるため。SPEC.mdを正本とし、初期設計書に残っていた未実装機能の計画（Playwrightによるapplyの安全条件、SWLの予定規則、処理状態の保存、段階の分離、参照リンク）はSPEC.mdへ移した。
+- **過去の版の参照:** 削除直前のコミットに注釈付きタグ`archive/kickoff-20261205`を付けた。`git show archive/kickoff-20261205:kickoff/<ファイル名>`（レビューメモは`agent_notes/2026-11-26-check-json-review-notes.md`）で読める。タグはローカルのみで、リモートへはpushしていない。
+- **検証セット:** オーナーの手作業検証セットは実際の交信記録を含むため、`local/for_debug.md`へ移し、`.gitignore`で`/local/`を管理対象外にした。
+
 ## 2026-12-05 — RR73と相手局suffixの判定実装
 
 - **決定:** [SPEC_RR73_SUFFIX.md](SPEC_RR73_SUFFIX.md)を実装する。評価順は、自局コールサイン（違えば他を見ずREJECT）、Mode/Band（違えばREJECT）、相手局suffix違い（`OUTBOX_FIX`のHOLD、提案`FIX_OUTBOX`）、ADIF不一致時のALL.TXT判定の順。ALL.TXTは自局・相手局のベースコールで交換の行を抽出し、RR73/RRRが向きを問わずあればHOLD・提案`REGISTER_LOG`、痕跡だけならHOLD、その時刻を含むALL.TXTにも痕跡がなければ`NO_LOG_RECORD`のREJECTとする。別の保存先にある同じADIF本文は1件として扱う。
