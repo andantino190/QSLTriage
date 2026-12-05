@@ -23,3 +23,4 @@
 - ALL.TXTの時刻・行形式を別バージョンでも確認し、WSJT-Xの2桁年（暫定で2000年代）の解釈を再検討する。
 - SWLのサンプルが増えたら判定条件を見直す。
 - 削除した初期資料はタグ`archive/kickoff-20261205`（origin push済み）から参照できる。
+- 2026-12-05: 履歴からeQSLのページHTMLを除去し、`main`とタグをforce pushした（DECISIONS.md）。全コミットのSHAが変わったので、ほかの場所にある古いクローンは作り直すこと。書き換え前のバックアップ`../QSLTriage-backup-before-html-removal-20261205.git`と`.bundle`にはHTMLが残るので、公開・共有しないこと（不要になれば削除してよい）。
