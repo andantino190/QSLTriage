@@ -1,3 +1,4 @@
+import base64
 import json
 import subprocess
 import sys
@@ -90,17 +91,22 @@ def test_check_writes_candidate_json_and_exact_matched_adif(
     result = run_check(inbox, write_config(tmp_path, log_dir), output_dir)
 
     candidates = json.loads(result.candidate_path.read_text(encoding="utf-8"))
-    assert candidates["schema_version"] == 1
+    assert candidates["schema_version"] == 2
     assert candidates["candidates"][0]["classification"] == "ACCEPT"
     assert candidates["candidates"][0]["inbox"]["QSLMSG"] == "Thank you"
     assert any(
         item["type"] == "COMMUNICATION_LOG"
         for item in candidates["candidates"][0]["evidence"]
     )
-    assert result.adif_path is not None
-    exported = result.adif_path.read_bytes()
-    assert source_record in exported
-    assert exported.endswith(source_record + b"\n")
+    candidate = candidates["candidates"][0]
+    assert base64.b64decode(candidate["adif_record"]["base64"]) == source_record
+    assert candidate["review"] == {
+        "reviewed": False,
+        "classification": "ACCEPT",
+        "export_adif": True,
+        "memo": "",
+    }
+    assert not list(output_dir.glob("*.adi"))
     assert source.read_bytes() == document(source_record, header=b"<ADIF_VER:5>3.1.4\n")
 
 
@@ -164,14 +170,15 @@ def test_check_searches_local_and_multiple_remote_sources(
         ("mac-logs", "/remote/WSJT-X"),
         ("linux-logs", "/remote/JTDX with spaces"),
     ]
-    assert result.adif_path is not None
-    exported = result.adif_path.read_bytes()
-    assert local_record in exported
-    assert remote_records[("mac-logs", "/remote/WSJT-X/wsjtx_log.adi")] in exported
-    assert (
-        remote_records[("linux-logs", "/remote/JTDX with spaces/wsjtx_log.adi")]
-        in exported
-    )
+    exported = [
+        base64.b64decode(item["adif_record"]["base64"])
+        for item in candidates["candidates"]
+    ]
+    assert exported == [
+        local_record,
+        remote_records[("mac-logs", "/remote/WSJT-X/wsjtx_log.adi")],
+        remote_records[("linux-logs", "/remote/JTDX with spaces/wsjtx_log.adi")],
+    ]
 
 
 def test_check_searches_alltxt_filenames_locally_and_remotely(
@@ -412,7 +419,7 @@ def test_ambiguous_match_is_hold_and_does_not_export_adif(tmp_path: Path) -> Non
     candidates = json.loads(result.candidate_path.read_text(encoding="utf-8"))
     assert candidates["candidates"][0]["classification"] == "HOLD"
     assert candidates["candidates"][0]["reason_code"] == "MULTIPLE_LOG_MATCHES"
-    assert result.adif_path is None
+    assert all(c["adif_record"] is None for c in candidates["candidates"])
 
 
 def test_multiple_inbox_items_do_not_duplicate_one_log_record(
@@ -439,7 +446,7 @@ def test_multiple_inbox_items_do_not_duplicate_one_log_record(
         candidate["reason_code"] == "LOG_RECORD_REUSED"
         for candidate in candidates["candidates"]
     )
-    assert result.adif_path is None
+    assert all(c["adif_record"] is None for c in candidates["candidates"])
 
 
 def test_symlinked_adif_is_not_followed(tmp_path: Path) -> None:
@@ -457,7 +464,7 @@ def test_symlinked_adif_is_not_followed(tmp_path: Path) -> None:
 
     candidates = json.loads(result.candidate_path.read_text(encoding="utf-8"))
     assert candidates["candidates"][0]["classification"] == "HOLD"
-    assert result.adif_path is None
+    assert all(c["adif_record"] is None for c in candidates["candidates"])
     assert any("symbolic link" in warning for warning in result.warnings)
 
 
@@ -485,7 +492,7 @@ def test_missing_log_station_callsign_stays_on_hold(tmp_path: Path) -> None:
     candidates = json.loads(result.candidate_path.read_text(encoding="utf-8"))
     assert candidates["candidates"][0]["classification"] == "HOLD"
     assert candidates["candidates"][0]["reason_code"] == "LOG_STATION_CALLSIGN_MISSING"
-    assert result.adif_path is None
+    assert all(c["adif_record"] is None for c in candidates["candidates"])
 
 
 def test_yaml_python_object_tags_are_rejected_safely(tmp_path: Path) -> None:

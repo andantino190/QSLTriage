@@ -30,8 +30,6 @@ def _fetch(args: argparse.Namespace) -> None:
 def _check(args: argparse.Namespace) -> None:
     result = check.run_check(args.inbox, args.config, args.output_dir)
     print(f"Saved {result.candidates} candidate(s): {result.candidate_path}")
-    if result.adif_path is not None:
-        print(f"Saved matched ADIF records: {result.adif_path}")
     for warning in result.warnings:
         print(f"Warning: {warning}", file=sys.stderr)
 

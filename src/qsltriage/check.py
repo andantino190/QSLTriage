@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import json
 import os
@@ -5,6 +6,7 @@ import re
 import shlex
 import stat
 import subprocess
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -13,6 +15,7 @@ from pathlib import Path
 import yaml
 
 from qsltriage.alltxt import (
+    CALL_TOKEN_RE,
     MAX_COMMUNICATION_LOG_SIZE,
     CommunicationLogError,
     CommunicationRecord,
@@ -27,6 +30,10 @@ MAX_COMMUNICATION_EVIDENCE = 40
 ADIF_NOT_FOUND = "ADIF_MATCH_NOT_FOUND"
 RR73_WORDS = frozenset({"RR73", "RRR"})
 DEFAULT_ACTIONS = {"ACCEPT": "CONFIRM", "REJECT": "REJECT", "HOLD": "REVIEW_LATER"}
+SCHEMA_VERSION = 2
+# Reply texts for SWL reports. Edit these to change the wording.
+SWL_MESSAGE_QSO = "TNX for your SWL report. Confirmed QSO with {call}. 73"
+SWL_MESSAGE_CQ = "TNX for your SWL report. Confirmed, I was calling CQ. 73"
 END_OF_HEADER_RE = re.compile(rb"<EOH\s*>", re.IGNORECASE)
 END_OF_RECORD_RE = re.compile(rb"<EOR\s*>", re.IGNORECASE)
 FIELD_SPEC_RE = re.compile(rb"^([A-Za-z][A-Za-z0-9_]*)\s*:\s*([0-9]+)(?::[^>]*)?$")
@@ -126,7 +133,6 @@ class LogSource:
 @dataclass(frozen=True)
 class CheckResult:
     candidate_path: Path
-    adif_path: Path | None
     candidates: int
     warnings: tuple[str, ...]
 
@@ -647,6 +653,27 @@ class Decision:
     matched_entry: LogEntry | None = None
     proposed_action: str | None = None
     notes: tuple[str, ...] = ()
+    swl_message: str | None = None
+
+
+@dataclass(frozen=True)
+class CommunicationIndex:
+    """Communication-log rows sorted by time for fast window lookups."""
+
+    entries: tuple[CommunicationLogEntry, ...]
+    timestamps: tuple[datetime, ...]
+
+    @classmethod
+    def build(cls, entries: list[CommunicationLogEntry]) -> "CommunicationIndex":
+        ordered = sorted(entries, key=lambda entry: entry.record.timestamp)
+        return cls(tuple(ordered), tuple(e.record.timestamp for e in ordered))
+
+    def around(
+        self, moment: datetime, tolerance: timedelta
+    ) -> tuple[CommunicationLogEntry, ...]:
+        low = bisect_left(self.timestamps, moment - tolerance)
+        high = bisect_right(self.timestamps, moment + tolerance)
+        return self.entries[low:high]
 
 
 def _hold(code: str, reason: str, evidence: list[dict[str, object]]) -> Decision:
@@ -820,7 +847,7 @@ def _classify_communication(
     inbox: dict[str, str],
     inbox_time: datetime | None,
     decision: Decision,
-    communication_logs: tuple[CommunicationLogEntry, ...],
+    communication_logs: CommunicationIndex,
     coverage: tuple[tuple[datetime, datetime], ...],
     tolerance: timedelta,
 ) -> Decision:
@@ -837,10 +864,8 @@ def _classify_communication(
     if not call or not my_call:
         return decision
     rows: list[tuple[CommunicationLogEntry, tuple[str, str, str | None] | None]] = []
-    for entry in communication_logs:
+    for entry in communication_logs.around(inbox_time, tolerance):
         record = entry.record
-        if abs(record.timestamp - inbox_time) > tolerance:
-            continue
         pair = _exchange_pair(record, my_call, call)
         if pair is not None or record.contains_station(call):
             rows.append((entry, pair))
@@ -934,6 +959,106 @@ def _classify_communication(
     )
 
 
+def _own_transmission_target(record: CommunicationRecord, my_call: str) -> str | None:
+    """For an own transmitted row, return the called station or "CQ"."""
+    if record.direction != "TX":
+        return None
+    tokens = record.message_tokens()
+    if len(tokens) < 2:
+        return None
+    if tokens[0] == "CQ":
+        # "CQ JA1OWN PM95" or "CQ DX JA1OWN PM95"
+        if any(same_station(token, my_call) for token in tokens[1:3]):
+            return "CQ"
+        return None
+    if same_station(tokens[1], my_call):
+        return tokens[0]
+    return None
+
+
+def _classify_swl(
+    inbox: dict[str, str],
+    inbox_time: datetime | None,
+    decision: Decision,
+    communication_logs: CommunicationIndex,
+    tolerance: timedelta,
+) -> Decision:
+    """Match an SWL report with own transmissions at the reported time.
+
+    When the own station transmitted to a station (or called CQ) that the SWL
+    listener wrote in the message, a reply text for the listener is made.
+    """
+    my_call = _normalized(inbox, "STATION_CALLSIGN")
+    if inbox_time is None or not my_call:
+        return decision
+    own_rows: list[tuple[CommunicationLogEntry, str | None]] = []
+    for entry in communication_logs.around(inbox_time, tolerance):
+        record = entry.record
+        target = _own_transmission_target(record, my_call)
+        tokens = record.message_tokens()
+        addressed_to_me = (
+            record.direction == "RX"
+            and bool(tokens)
+            and same_station(tokens[0], my_call)
+        )
+        if target is not None or addressed_to_me:
+            own_rows.append((entry, target))
+    evidence = list(decision.evidence)
+    evidence.extend(
+        _communication_evidence(entry, exchange=True, rr73=False)
+        for entry, _ in own_rows[:MAX_COMMUNICATION_EVIDENCE]
+    )
+    message = f"{inbox.get('QSLMSG', '')} {inbox.get('QSLMSG_INTL', '')}".upper()
+    words = set(CALL_TOKEN_RE.findall(message))
+    targets = {target for _, target in own_rows if target is not None}
+    partners = sorted(
+        target
+        for target in targets
+        if target != "CQ" and any(same_station(word, target) for word in words)
+    )
+    if len(partners) > 1:
+        return _hold(
+            "SWL_MULTIPLE_MATCHES",
+            "The SWL message names more than one station the own station "
+            "worked at this time.",
+            evidence,
+        )
+    if partners or ("CQ" in targets and "CQ" in words):
+        text = SWL_MESSAGE_QSO.format(call=partners[0]) if partners else SWL_MESSAGE_CQ
+        return Decision(
+            "ACCEPT",
+            "SWL_MATCH",
+            "The own station transmitted at the reported time to the station "
+            "(or CQ) written in the SWL message.",
+            evidence,
+            proposed_action="CONFIRM_SWL",
+            swl_message=text,
+        )
+    if not targets:
+        return _hold(
+            "SWL_NO_OWN_TRANSMISSION",
+            "No own transmission was found at the reported time.",
+            evidence,
+        )
+    return _hold(
+        "SWL_NOT_MATCHED",
+        "The own station transmitted at the reported time, but the SWL message "
+        "does not name its partner or CQ.",
+        evidence,
+    )
+
+
+def _adif_record_payload(entry: LogEntry) -> dict[str, object]:
+    """The original ADIF record, byte for byte, for the review page."""
+    return {
+        "base64": base64.b64encode(entry.record.raw).decode("ascii"),
+        "text": entry.record.raw.decode("utf-8", errors="replace"),
+        "file": entry.source_name,
+        "location": entry.source_location,
+        "record_number": entry.record.number,
+    }
+
+
 def _candidate_id(inbox_name: str, record: AdifRecord) -> str:
     digest = hashlib.sha256()
     digest.update(inbox_name.encode("utf-8", errors="replace"))
@@ -945,17 +1070,13 @@ def _candidate_id(inbox_name: str, record: AdifRecord) -> str:
 
 
 def _write_outputs(
-    output_dir: Path,
-    inbox_name: str,
-    payload: dict[str, object],
-    adif_records: list[bytes],
-) -> tuple[Path, Path | None]:
+    output_dir: Path, inbox_name: str, payload: dict[str, object]
+) -> Path:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     stem = f"check-{Path(inbox_name).stem}-{stamp}"
     json_data = (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode(
         "utf-8"
     )
-    adif_data = b"<EOH>\n" + b"".join(record + b"\n" for record in adif_records)
     try:
         output_dir.mkdir(parents=True, exist_ok=True)
     except OSError:
@@ -964,23 +1085,14 @@ def _write_outputs(
     for suffix in range(10000):
         numbered_stem = stem if suffix == 0 else f"{stem}-{suffix}"
         candidate_path = output_dir / f"{numbered_stem}.json"
-        adif_path = output_dir / f"{numbered_stem}.adi" if adif_records else None
-        created: list[Path] = []
         try:
             with candidate_path.open("xb") as candidate_file:
-                created.append(candidate_path)
                 candidate_file.write(json_data)
-            if adif_path is not None:
-                with adif_path.open("xb") as adif_file:
-                    created.append(adif_path)
-                    adif_file.write(adif_data)
-            return candidate_path, adif_path
+            return candidate_path
         except FileExistsError:
-            for path in created:
-                path.unlink(missing_ok=True)
+            continue
         except OSError:
-            for path in created:
-                path.unlink(missing_ok=True)
+            candidate_path.unlink(missing_ok=True)
             raise CheckError("Could not write new check output files.") from None
     raise CheckError("Could not find unused output filenames.")
 
@@ -1010,6 +1122,17 @@ def run_check(inbox_path: Path, config_path: Path, output_dir: Path) -> CheckRes
             _inbox_fields(record, inbox_document.header_station_callsign), "CALL"
         )
     )
+    # SWL reports are matched with own transmissions, so keep own rows too.
+    inbox_fields = [
+        _inbox_fields(record, inbox_document.header_station_callsign)
+        for record in inbox_document.records
+    ]
+    if any(_normalized(fields, "APP_EQSL_SWL") == "Y" for fields in inbox_fields):
+        wanted_calls = wanted_calls | frozenset(
+            _normalized(fields, "STATION_CALLSIGN")
+            for fields in inbox_fields
+            if _normalized(fields, "STATION_CALLSIGN")
+        )
     for source in sources:
         source_location = (
             f"{source.host}:{source.path}" if source.host is not None else source.path
@@ -1071,13 +1194,12 @@ def run_check(inbox_path: Path, config_path: Path, output_dir: Path) -> CheckRes
                 for record in parsed_communication.records
             )
     logs = tuple(log_entries)
-    communication_logs = tuple(communication_entries)
+    communication_logs = CommunicationIndex.build(communication_entries)
     tolerance = timedelta(minutes=tolerance_minutes)
 
     coverage = tuple(communication_coverage)
 
     candidates: list[dict[str, object]] = []
-    adif_records: list[bytes] = []
     evaluated: list[tuple[AdifRecord, dict[str, str], Decision]] = []
     matched_counts: Counter[tuple[str, int]] = Counter()
     for inbox_record in inbox_document.records:
@@ -1086,9 +1208,14 @@ def run_check(inbox_path: Path, config_path: Path, output_dir: Path) -> CheckRes
         decision = _classify(
             inbox, inbox_time, logs, tolerance, usable_source_count > 0
         )
-        decision = _classify_communication(
-            inbox, inbox_time, decision, communication_logs, coverage, tolerance
-        )
+        if decision.reason_code == "SWL_REVIEW_REQUIRED":
+            decision = _classify_swl(
+                inbox, inbox_time, decision, communication_logs, tolerance
+            )
+        else:
+            decision = _classify_communication(
+                inbox, inbox_time, decision, communication_logs, coverage, tolerance
+            )
         evaluated.append((inbox_record, inbox, decision))
         if decision.matched_entry is not None:
             matched_counts[
@@ -1122,12 +1249,21 @@ def run_check(inbox_path: Path, config_path: Path, output_dir: Path) -> CheckRes
             "reason_code": decision.reason_code,
             "reason": decision.reason,
             "notes": list(decision.notes),
+            "swl_message": decision.swl_message,
             "evidence": decision.evidence,
-            "review": {"status": "UNREVIEWED", "approved": False, "memo": ""},
+            # The original record for the registration ADIF (ACCEPT only).
+            "adif_record": _adif_record_payload(matched_entry)
+            if matched_entry is not None
+            else None,
+            # Filled in by the review page (review/review.html).
+            "review": {
+                "reviewed": False,
+                "classification": decision.classification,
+                "export_adif": matched_entry is not None,
+                "memo": "",
+            },
         }
         candidates.append(candidate)
-        if matched_entry is not None:
-            adif_records.append(matched_entry.record.raw)
 
     if not inbox_document.records:
         _add_warning(
@@ -1140,7 +1276,7 @@ def run_check(inbox_path: Path, config_path: Path, output_dir: Path) -> CheckRes
         )
 
     payload: dict[str, object] = {
-        "schema_version": 1,
+        "schema_version": SCHEMA_VERSION,
         "generated_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "input_file": inbox_path.name,
         "analysis_scope": (
@@ -1151,9 +1287,5 @@ def run_check(inbox_path: Path, config_path: Path, output_dir: Path) -> CheckRes
         "warnings": list(dict.fromkeys(warnings)),
         "candidates": candidates,
     }
-    candidate_path, adif_path = _write_outputs(
-        output_dir, inbox_path.name, payload, adif_records
-    )
-    return CheckResult(
-        candidate_path, adif_path, len(candidates), tuple(dict.fromkeys(warnings))
-    )
+    candidate_path = _write_outputs(output_dir, inbox_path.name, payload)
+    return CheckResult(candidate_path, len(candidates), tuple(dict.fromkeys(warnings)))

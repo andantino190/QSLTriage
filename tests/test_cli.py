@@ -55,7 +55,6 @@ def test_check_cli_passes_input_config_and_output_paths(
     config = tmp_path / "config.yaml"
     output_dir = tmp_path / "output"
     candidate_path = output_dir / "candidates.json"
-    adif_path = output_dir / "matched.adi"
     received = {}
 
     def fake_check(inbox_path, config_path, requested_output_dir):
@@ -64,7 +63,7 @@ def test_check_cli_passes_input_config_and_output_paths(
             config=config_path,
             output_dir=requested_output_dir,
         )
-        return check_module.CheckResult(candidate_path, adif_path, 3, ())
+        return check_module.CheckResult(candidate_path, 3, ())
 
     monkeypatch.setattr("qsltriage.check.run_check", fake_check)
 
@@ -75,7 +74,6 @@ def test_check_cli_passes_input_config_and_output_paths(
     assert received == {"inbox": inbox, "config": config, "output_dir": output_dir}
     output = capsys.readouterr().out
     assert str(candidate_path) in output
-    assert str(adif_path) in output
 
 
 def test_check_cli_prints_safe_errors(

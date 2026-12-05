@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>QSL Triage レビュー</title>
+  <!-- QSL Triage の check 結果（JSON）を人が確認する画面。
+       このファイルをブラウザで開き、check が出力した JSON を選んで使う。
+       外部への通信や eQSL の操作は一切しない。処理は review.js にある。 -->
+  <style>
+    body { font-family: sans-serif; font-size: 14px; margin: 1em; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border: 1px solid #999; padding: 4px; vertical-align: top; text-align: left; }
+    th { background: #eee; position: sticky; top: 0; }
+    tr.swl td { background: #fff4c2; } /* SWL レポートの行 */
+    pre { margin: 0; white-space: pre-wrap; word-break: break-all; }
+    pre.copyable { user-select: text; }
+    .verdict { font-weight: bold; }
+    .code { font-family: monospace; color: #444; }
+    .changed { color: #b00; font-weight: bold; }
+    .swl-message { margin-top: 4px; }
+    textarea { width: 14em; }
+    .toolbar { margin: 0.5em 0; }
+  </style>
+</head>
+<body>
+  <h1>QSL Triage レビュー</h1>
+  <p>
+    check の結果ファイル（<code>output/check-*.json</code>、または保存済みの <code>*-reviewd.json</code>）を選んでください。
+    <input type="file" id="file" accept=".json,application/json">
+  </p>
+  <p>
+    黄色の行は SWL レポートです。判定は必要に応じて変更し、全行の「確認済み」にチェックしてから保存してください。
+    保存すると、レビュー済み JSON と、「出力する」にチェックした候補の登録用 ADIF の2つがダウンロードされます。
+  </p>
+
+  <div id="workspace" hidden>
+    <p id="file-info"></p>
+    <div id="warnings"></div>
+    <div class="toolbar">
+      <span id="status"></span>
+      <label><input type="checkbox" id="only-open"> 未確認の行だけ表示</label>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>入力内容（eQSL）</th>
+          <th>check の判定・理由・証跡</th>
+          <th>判定</th>
+          <th>登録用ADIF</th>
+          <th>メモ</th>
+          <th>確認</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="toolbar">
+      <button type="button" id="save" disabled>レビュー済みとして保存</button>
+      <span id="save-note"></span>
+    </div>
+  </div>
+
+  <script src="review.js"></script>
+</body>
+</html>

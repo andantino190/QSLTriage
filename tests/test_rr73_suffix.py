@@ -83,7 +83,8 @@ def test_partner_suffix_difference_is_outbox_fix(tmp_path: Path, log_call) -> No
     assert candidate["proposed_action"] == "FIX_OUTBOX"
     assert candidate["notes"] == ["PARTNER_SUFFIX_DIFFERS"]
     assert candidate["evidence"][0]["fields"]["CALL"] == log_call
-    assert result.adif_path is None
+    assert candidate["adif_record"] is None
+    assert candidate["review"]["export_adif"] is False
 
 
 def test_card_with_suffix_and_plain_log_is_outbox_fix(tmp_path: Path) -> None:
@@ -147,7 +148,8 @@ def test_exact_and_suffix_candidates_are_bundled_as_ambiguous(tmp_path: Path) ->
         "JA2THEM",
         "JA2THEM/P",
     }
-    assert result.adif_path is None
+    assert candidate["adif_record"] is None
+    assert candidate["review"]["export_adif"] is False
 
 
 def test_prefix_form_is_not_treated_as_suffix_difference(tmp_path: Path) -> None:
@@ -171,7 +173,8 @@ def test_same_record_in_several_log_copies_is_accepted(tmp_path: Path) -> None:
     )
 
     assert candidate["classification"] == "ACCEPT"
-    assert result.adif_path is not None
+    assert candidate["adif_record"] is not None
+    assert candidate["review"]["export_adif"] is True
 
 
 # --- ALL.TXT side (section 4) -----------------------------------------------
@@ -198,7 +201,8 @@ def test_partner_rr73_to_own_suffix_call_prompts_registration(tmp_path: Path) ->
     assert [row["line_number"] for row in rows] == [1, 2, 3]
     assert all(row["exchange"] for row in rows)
     assert [row["rr73"] for row in rows] == [False, False, True]
-    assert result.adif_path is None
+    assert candidate["adif_record"] is None
+    assert candidate["review"]["export_adif"] is False
 
 
 def test_own_rr73_with_following_73_prompts_registration(tmp_path: Path) -> None:
