@@ -109,7 +109,7 @@
 
 - **決定:** `kickoff/`と`agent_notes/`を廃止する。外部仕様の調査資料（`eqsl-service-protocol.md`、`ALL_TXT_COMPARISON.md`）は`docs/reference/`へ移す。完了済みの依頼メモ（`todo-20261116.md`、`todo-20261125.md`、`todo-20261127.md`）、fetchの引き継ぎ下書き、Agent向け補足メモ、初期設計書`eqsl-inbox-review-tool-design.md`、check出力のレビューメモは削除する。
 - **理由:** 完了済みの依頼や古い判定方針（実装コードなし、通信記録だけでは判定しない、など）が現行の仕様と並んでいると、作業者が古い指示に従う恐れがあるため。SPEC.mdを正本とし、初期設計書に残っていた未実装機能の計画（Playwrightによるapplyの安全条件、SWLの予定規則、処理状態の保存、段階の分離、参照リンク）はSPEC.mdへ移した。
-- **過去の版の参照:** 削除直前のコミットに注釈付きタグ`archive/kickoff-20261205`を付けた。`git show archive/kickoff-20261205:kickoff/<ファイル名>`（レビューメモは`agent_notes/2026-11-26-check-json-review-notes.md`）で読める。タグはローカルのみで、リモートへはpushしていない。
+- **過去の版の参照:** 削除直前のコミットに注釈付きタグ`archive/kickoff-20261205`を付けた。`git show archive/kickoff-20261205:kickoff/<ファイル名>`（レビューメモは`agent_notes/2026-11-26-check-json-review-notes.md`）で読める。タグは2026-12-05にoriginへpush済み。
 - **検証セット:** オーナーの手作業検証セットは実際の交信記録を含むため、`local/for_debug.md`へ移し、`.gitignore`で`/local/`を管理対象外にした。
 
 ## 2026-12-05 — RR73と相手局suffixの判定実装

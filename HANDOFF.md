@@ -20,5 +20,5 @@
 - 同日追加: 当方が呼んだだけで相手局から当方宛ての行が1行もない場合を`COMMUNICATION_LOG_NO_REPLY`のREJECTに変更（オーナー確認）。テストのSSHホスト名を例示値（`mac-logs`/`linux-logs`）に置換。
 - 今回追加した通信記録の列挙・読み込みは実ホストで未確認。実データの別日/複数バージョンで時刻と行形式を照合し、2桁年の暫定解釈を再検討する。
 - SWL、レビューHTML/`-reviewd`、アプリ用ADIFヘッダーとアプリ内重複確認は未実装・未検証。
-- 2026-12-05: `kickoff/`と`agent_notes/`を整理した（DECISIONS.md参照）。調査資料は`docs/reference/`、手作業検証セットは`local/for_debug.md`（Git管理対象外）。削除した資料はローカルタグ`archive/kickoff-20261205`から参照できる（リモートには未push）。実データでの照合スクリプトはリポジトリ外の一時ファイルで、保存していない。
+- 2026-12-05: `kickoff/`と`agent_notes/`を整理した（DECISIONS.md参照）。調査資料は`docs/reference/`、手作業検証セットは`local/for_debug.md`（Git管理対象外）。削除した資料はタグ`archive/kickoff-20261205`（originへpush済み）から参照できる。実データでの照合スクリプトはリポジトリ外の一時ファイルで、保存していない。
 - 元ログ、`output/`の既存fetchファイル、未追跡`.DS_Store`は変更していない。
